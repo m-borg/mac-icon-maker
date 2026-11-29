@@ -5,7 +5,7 @@ Browser tool for creating modern macOS 26/27 app and folder icons.
 ### **[m-borg.github.io/mac-icon-maker](https://m-borg.github.io/mac-icon-maker/)**
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="mac-icon-maker screenshot" width="680" />
+  <img src="https://raw.githubusercontent.com/m-borg/mac-icon-maker/media/screenshot.jpg" alt="mac-icon-maker screenshot" width="680" />
 </p>
 
 ## What it does
