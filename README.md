@@ -4,6 +4,12 @@
 
 > ### **[Click here to launch macOS Icon Studio](https://m-borg.github.io/mac-icon-maker/)** — 100% browser-based, zero install required.
 
+<p align="center">
+  <a href="https://m-borg.github.io/mac-icon-maker/">
+    <img src="assets/screenshot.png" alt="macOS 26 & 27 Icon Studio" width="680" />
+  </a>
+</p>
+
 ---
 
 A zero-dependency, 100% client-side web studio built specifically for creating modern **macOS 26 (Tahoe)** and **macOS 27 (Golden Gate)** Liquid Glass app and folder icons that conform to Apple's Human Interface Guidelines.
