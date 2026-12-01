@@ -6,15 +6,15 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=15';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=15';
+} from './squircle.js?v=16';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=16';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=15';
+} from './exporters.js?v=16';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -702,7 +702,13 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
     targetCtx.restore();
   }
 
-  // Exact macOS 27 Front Pocket Top Lip Highlight (y = 269..286 smooth 16px top bevel)
+  // Foreground Layers rendered on the Front Pocket
+  for (const layer of state.layers) {
+    if (!layer.visible) continue;
+    renderLayer(targetCtx, layer, C);
+  }
+
+  // Exact macOS 27 Front Pocket Top Lip Highlight & bottom cushion shading (drawn over layers for seamless edge-to-edge finish)
   targetCtx.save();
   const topLip = targetCtx.createLinearGradient(42, 269, 42, 287);
   topLip.addColorStop(0, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0.42)`);
@@ -711,19 +717,12 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
   targetCtx.fillStyle = topLip;
   targetCtx.fillRect(42, 269, 940, 20);
 
-  // Subtle bottom cushion shading (y = 865..888)
   const botLip = targetCtx.createLinearGradient(42, 864, 42, 888);
   botLip.addColorStop(0, 'rgba(0, 0, 0, 0)');
   botLip.addColorStop(1, 'rgba(0, 0, 0, 0.08)');
   targetCtx.fillStyle = botLip;
   targetCtx.fillRect(42, 864, 940, 24);
   targetCtx.restore();
-
-  // Foreground Layers rendered on the Front Pocket
-  for (const layer of state.layers) {
-    if (!layer.visible) continue;
-    renderLayer(targetCtx, layer, C);
-  }
 
   // Liquid Glass Top Sheen on Front Pocket
   const { sheen, rimIntensity, rimWidth, innerGlow } = state.glass;
@@ -2209,14 +2208,81 @@ function detectCornerInfo(canvas) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
-  if (w < 4 || h < 4) return { isOpaqueRect: false, cornerHex: '#ffffff' };
-  const tl = ctx.getImageData(2, 2, 1, 1).data;
-  const tr = ctx.getImageData(w - 3, 2, 1, 1).data;
-  const bl = ctx.getImageData(2, h - 3, 1, 1).data;
-  const br = ctx.getImageData(w - 3, h - 3, 1, 1).data;
-  const isOpaqueRect = [tl[3], tr[3], bl[3], br[3]].every((a) => a > 235);
-  const cornerHex = tl[3] > 60 ? rgbToHex(tl[0], tl[1], tl[2]) : '#ffffff';
-  return { isOpaqueRect, cornerHex };
+  if (w < 6 || h < 6) {
+    return { isOpaqueRect: false, cornerHex: '#ffffff', hasSolidBg: false, solidHex: null };
+  }
+
+  const inset = Math.min(3, Math.floor(Math.min(w, h) / 6));
+  const data = ctx.getImageData(0, 0, w, h).data;
+  const pxAt = (x, y) => {
+    const idx = (y * w + x) * 4;
+    return [data[idx], data[idx + 1], data[idx + 2], data[idx + 3]];
+  };
+
+  const corners = [
+    pxAt(inset, inset),
+    pxAt(w - 1 - inset, inset),
+    pxAt(inset, h - 1 - inset),
+    pxAt(w - 1 - inset, h - 1 - inset),
+  ];
+  const isOpaqueRect = corners.every((c) => c[3] > 235);
+  const cornerHex = corners[0][3] > 60 ? rgbToHex(corners[0][0], corners[0][1], corners[0][2]) : '#ffffff';
+
+  // Sample perimeter points around all 4 edges to detect a clear, uniform solid background
+  const steps = 24;
+  const samples = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const sx = Math.round(inset + t * (w - 1 - inset * 2));
+    const sy = Math.round(inset + t * (h - 1 - inset * 2));
+    samples.push(pxAt(sx, inset));
+    samples.push(pxAt(sx, h - 1 - inset));
+    if (i > 0 && i < steps) {
+      samples.push(pxAt(inset, sy));
+      samples.push(pxAt(w - 1 - inset, sy));
+    }
+  }
+
+  const opaqueSamples = samples.filter((p) => p[3] > 230);
+  if (opaqueSamples.length < samples.length * 0.78) {
+    return { isOpaqueRect, cornerHex, hasSolidBg: false, solidHex: null };
+  }
+
+  // Cluster opaque border pixels to find the dominant border color
+  const buckets = new Map();
+  for (const [r, g, b] of opaqueSamples) {
+    const key = `${Math.round(r / 12) * 12},${Math.round(g / 12) * 12},${Math.round(b / 12) * 12}`;
+    buckets.set(key, (buckets.get(key) || 0) + 1);
+  }
+  let bestKey = null;
+  let bestCount = 0;
+  for (const [k, count] of buckets) {
+    if (count > bestCount) {
+      bestCount = count;
+      bestKey = k;
+    }
+  }
+  const [br, bg, bb] = bestKey.split(',').map(Number);
+
+  // Tolerate minor JPEG compression noise while rejecting varied photos/gradients
+  const tol = 24;
+  const matching = opaqueSamples.filter(
+    ([r, g, b]) => Math.hypot(r - br, g - bg, b - bb) <= tol
+  );
+  const matchingCorners = corners.filter(
+    ([r, g, b, a]) => a > 230 && Math.hypot(r - br, g - bg, b - bb) <= tol
+  );
+
+  if (matching.length >= samples.length * 0.72 && matchingCorners.length >= 3) {
+    const rs = matching.map((p) => p[0]).sort((a, b) => a - b);
+    const gs = matching.map((p) => p[1]).sort((a, b) => a - b);
+    const bs = matching.map((p) => p[2]).sort((a, b) => a - b);
+    const mid = Math.floor(matching.length / 2);
+    const solidHex = rgbToHex(rs[mid], gs[mid], bs[mid]);
+    return { isOpaqueRect, cornerHex: solidHex, hasSolidBg: true, solidHex };
+  }
+
+  return { isOpaqueRect, cornerHex, hasSolidBg: false, solidHex: null };
 }
 
 function loadImageFile(file) {
@@ -2242,15 +2308,39 @@ function loadImageFile(file) {
       const thumbC = downsampleCanvas(c, 64);
       imageAssetStore.set(assetId, { canvas: c, thumbUrl: thumbC.toDataURL('image/png') });
 
-      const { isOpaqueRect, cornerHex } = detectCornerInfo(c);
+      const hasExistingImage = state.layers.some((l) => l.type === 'image');
+      const { isOpaqueRect, cornerHex, hasSolidBg, solidHex } = detectCornerInfo(c);
       const cleanName = file.name.replace(/\.[^.]+$/, '') || 'Dropped Image';
 
       // Remove untouched default starter symbol when user drops their first image
       state.layers = state.layers.filter((l) => !l.isStarter);
 
-      // Fit uploaded image cleanly inside the 824x824 squircle so all 4 corners are always visible on-canvas
+      const shouldAutoMatchSolid = !hasExistingImage && hasSolidBg && Boolean(solidHex);
+      if (shouldAutoMatchSolid) {
+        const rgb = hexToRgb(solidHex);
+        const darkerHex = rgbToHex(rgb.r * 0.82, rgb.g * 0.82, rgb.b * 0.82);
+        state.appearance = 'default';
+        state.activePresetId = null;
+        if (state.background.type !== 'solid') {
+          state._savedGlassBeforeSolid = {
+            sheen: state.glass.sheen,
+            innerGlow: state.glass.innerGlow,
+          };
+        }
+        state.background.type = 'solid';
+        state.background.stops = [
+          { color: solidHex, pos: 0 },
+          { color: darkerHex, pos: 100 },
+        ];
+        state.glass.sheen = 0;
+        state.glass.innerGlow = 0;
+      }
+
+      // Fit uploaded image cleanly inside the squircle/folder so all 4 corners are visible on-canvas
       const isNearSquare = Math.abs(c.width - c.height) / Math.max(c.width, c.height) < 0.08;
-      const initialScale = isOpaqueRect ? (isNearSquare ? 824 / 600 : 760 / 600) : 1;
+      const initialScale = shouldAutoMatchSolid
+        ? (state.shapeMode === 'folder' ? 1 : isNearSquare ? 824 / 600 : 1)
+        : (isOpaqueRect ? (isNearSquare ? 824 / 600 : 760 / 600) : 1);
 
       const newLayer = {
         id: uid('layer'),
@@ -2260,7 +2350,9 @@ function loadImageFile(file) {
         assetId,
         x: 0,
         y: state.shapeMode === 'folder'
-          ? (isOpaqueRect && state.folder?.coverTab !== false ? 0 : FOLDER_POCKET_CENTER_Y)
+          ? (shouldAutoMatchSolid
+            ? FOLDER_POCKET_CENTER_Y
+            : (isOpaqueRect && state.folder?.coverTab !== false ? 0 : FOLDER_POCKET_CENTER_Y))
           : 0,
         scale: initialScale,
         scaleX: initialScale,
@@ -2270,7 +2362,7 @@ function loadImageFile(file) {
         flipY: false,
         opacity: 1,
         cornerRadius: 0,
-        fitMode: isOpaqueRect && isNearSquare ? 'fullBleed' : 'glyph',
+        fitMode: isOpaqueRect && isNearSquare && !shouldAutoMatchSolid ? 'fullBleed' : 'glyph',
         shadow: { enabled: !isOpaqueRect, blur: 24, opacity: 0.35, offsetY: 12 },
         glassEffect: false,
         removeBg: { enabled: false, color: cornerHex, tolerance: 28 },
@@ -2287,7 +2379,11 @@ function loadImageFile(file) {
       pushHistory();
       syncAllUI();
       renderAll();
-      showToast(`Added "${cleanName}" — drag corners to resize`);
+      showToast(
+        shouldAutoMatchSolid
+          ? `Added "${cleanName}" · Auto-matched solid background (${solidHex})`
+          : `Added "${cleanName}" — drag corners to resize`
+      );
     };
     img.src = reader.result;
   };
