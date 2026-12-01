@@ -5,15 +5,15 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=13';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=13';
+} from './squircle.js?v=14';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=14';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=13';
+} from './exporters.js?v=14';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -938,17 +938,28 @@ function renderLayer(ctx, layer, center) {
     tctx.save();
     tctx.translate(pad, pad);
     tctx.scale(drawW / 24, drawH / 24);
+    let style;
     if (layer.silverGlass) {
       const g = tctx.createLinearGradient(0, 0, 0, 24);
       g.addColorStop(0, '#ffffff');
       g.addColorStop(0.55, '#eef4ff');
       g.addColorStop(1, '#c6d6ee');
-      tctx.fillStyle = g;
+      style = g;
     } else {
-      tctx.fillStyle = layer.color || '#ffffff';
+      style = layer.color || '#ffffff';
     }
-    for (const d of glyph.paths) {
-      tctx.fill(new Path2D(d));
+    tctx.fillStyle = style;
+    for (const d of glyph.paths || []) {
+      tctx.fill(new Path2D(d), 'evenodd');
+    }
+    if (glyph.strokes && glyph.strokes.length) {
+      tctx.strokeStyle = style;
+      tctx.lineCap = 'round';
+      tctx.lineJoin = 'round';
+      for (const s of glyph.strokes) {
+        tctx.lineWidth = s.width || 2;
+        tctx.stroke(new Path2D(s.d));
+      }
     }
     tctx.restore();
   } else if (layer.type === 'text') {
@@ -1609,6 +1620,16 @@ function renderPresetsGrid() {
   }
 }
 
+function glyphToSvgMarkup(glyph, size = 18) {
+  const fills = (glyph.paths || [])
+    .map((p) => `<path d="${p}" fill="currentColor" fill-rule="evenodd"/>`)
+    .join('');
+  const strokes = (glyph.strokes || [])
+    .map((s) => `<path d="${s.d}" fill="none" stroke="currentColor" stroke-width="${s.width || 2}" stroke-linecap="round" stroke-linejoin="round"/>`)
+    .join('');
+  return `<svg viewBox="${glyph.viewBox}" width="${size}" height="${size}">${fills}${strokes}</svg>`;
+}
+
 function renderGlyphPicker() {
   el.glyphPickerGrid.innerHTML = '';
   const layer = getSelectedLayer();
@@ -1616,9 +1637,7 @@ function renderGlyphPicker() {
     const btn = document.createElement('button');
     btn.className = `glyph-btn ${layer?.glyphId === glyph.id ? 'active' : ''}`;
     btn.title = glyph.name;
-    btn.innerHTML = `<svg viewBox="${glyph.viewBox}" width="18" height="18" fill="currentColor">${glyph.paths
-      .map((p) => `<path d="${p}"/>`)
-      .join('')}</svg>`;
+    btn.innerHTML = glyphToSvgMarkup(glyph, 18);
     btn.addEventListener('click', () => {
       const target = getSelectedLayer();
       if (!target || target.type !== 'symbol') return;
@@ -1879,9 +1898,7 @@ function syncLayersUI() {
       }
     } else if (layer.type === 'symbol') {
       const glyph = VECTOR_GLYPHS.find((g) => g.id === layer.glyphId) || VECTOR_GLYPHS[0];
-      thumb.innerHTML = `<svg viewBox="${glyph.viewBox}" width="14" height="14" fill="currentColor">${glyph.paths
-        .map((p) => `<path d="${p}"/>`)
-        .join('')}</svg>`;
+      thumb.innerHTML = glyphToSvgMarkup(glyph, 14);
     } else {
       thumb.textContent = (layer.text || 'T').slice(0, 2);
     }
