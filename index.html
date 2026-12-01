@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Icon Studio — macOS 26 &amp; 27 Liquid Glass Icon Maker</title>
   <meta name="description" content="Create modern macOS 26 (Tahoe) and macOS 27 (Golden Gate) Liquid Glass app and folder icons following Apple HIG. Drop images, adjust gradients and specular glass, preview in Dock, and export .icns, .iconset.zip, and PNG." />
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <!-- Ambient Tahoe desktop wallpaper backdrop -->
@@ -179,6 +179,12 @@
                 <button class="seg-btn active" data-badgestyle="engraved" title="Debossed tonal glass emblem like macOS Utilities/Applications folders">Engraved</button>
                 <button class="seg-btn" data-badgestyle="frosted" title="Translucent frosted white glass glyph">Frosted</button>
                 <button class="seg-btn" data-badgestyle="normal" title="Full-color original image/artwork">Full Color</button>
+              </div>
+              <div class="toggle-row">
+                <label class="switch-label">
+                  <input id="folderCoverTabToggle" type="checkbox" checked />
+                  <span>Cover Top Folder Tab</span>
+                </label>
               </div>
               <div class="toggle-row">
                 <label class="switch-label">
@@ -573,6 +579,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script type="module" src="js/app.js?v=14"></script>
+  <script type="module" src="js/app.js?v=15"></script>
 </body>
 </html>

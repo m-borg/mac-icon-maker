@@ -168,6 +168,42 @@ export function traceMacFolderBack(ctx, beginPath = true) {
 }
 
 /**
+ * Traces the complete outer macOS 27 Folder silhouette (union of back tab + front pocket,
+ * y = 134 .. 888) for clean single-path evenodd cutouts like the pasteboard crop ghost.
+ */
+export function traceMacFolderOuter(ctx, beginPath = true) {
+  const L = 42;
+  const R = 982;
+  const tabTop = 134;
+  const shoulderTop = 201;
+  const bot = 888;
+  const rTop = 68;
+  const rBot = 64;
+  const k = 0.55228475;
+
+  if (beginPath) ctx.beginPath();
+  ctx.moveTo(L + rTop, tabTop);
+  ctx.lineTo(310, tabTop);
+  ctx.bezierCurveTo(356, tabTop, 374, shoulderTop, 420, shoulderTop);
+  ctx.lineTo(R - rTop, shoulderTop);
+  ctx.bezierCurveTo(
+    R - rTop * (1 - k),
+    shoulderTop,
+    R,
+    shoulderTop + rTop * (1 - k),
+    R,
+    shoulderTop + rTop
+  );
+  ctx.lineTo(R, bot - rBot);
+  ctx.bezierCurveTo(R, bot - rBot * (1 - k), R - rBot * (1 - k), bot, R - rBot, bot);
+  ctx.lineTo(L + rBot, bot);
+  ctx.bezierCurveTo(L + rBot * (1 - k), bot, L, bot - rBot * (1 - k), L, bot - rBot);
+  ctx.lineTo(L, tabTop + rTop);
+  ctx.bezierCurveTo(L, tabTop + rTop * (1 - k), L + rTop * (1 - k), tabTop, L + rTop, tabTop);
+  ctx.closePath();
+}
+
+/**
  * Traces the white inner paper strip visible inside macOS 27 folders:
  * x = 73 .. 951 (width = 878px), y = 232 .. 340, top corner radius = 42px.
  */

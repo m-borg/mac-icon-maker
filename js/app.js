@@ -2,18 +2,19 @@ import {
   HIG,
   traceAppleSquircle,
   traceMacFolderBack,
+  traceMacFolderOuter,
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=14';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=14';
+} from './squircle.js?v=15';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=15';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=14';
+} from './exporters.js?v=15';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -85,6 +86,7 @@ let state = {
   shapeMode: 'app', // 'app' | 'folder'
   folder: {
     badgeStyle: 'engraved', // 'engraved' | 'frosted' | 'normal'
+    coverTab: true, // allow foreground artwork to cover the top folder tab as well as the front pocket
     showPaper: true, // macOS 27 folders always show the crisp white document strip by default
   },
   appearance: 'default', // 'default' | 'dark' | 'clear' | 'clear-dark' | 'tinted'
@@ -173,7 +175,12 @@ function pushHistoryDebounced() {
 function restoreSnapshot(snapStr) {
   const data = JSON.parse(snapStr);
   state.shapeMode = data.shapeMode || 'app';
-  state.folder = data.folder || { badgeStyle: 'engraved', showPaper: true };
+  state.folder = {
+    badgeStyle: 'engraved',
+    coverTab: true,
+    showPaper: true,
+    ...(data.folder || {}),
+  };
   state.appearance = data.appearance;
   state.tintColor = data.tintColor;
   state.activePresetId = data.activePresetId;
@@ -254,6 +261,7 @@ const el = {
   fitFullBleedLabel: document.getElementById('fitFullBleedLabel'),
   folderToolsBox: document.getElementById('folderToolsBox'),
   folderBadgeStyleControl: document.getElementById('folderBadgeStyleControl'),
+  folderCoverTabToggle: document.getElementById('folderCoverTabToggle'),
   folderPaperToggle: document.getElementById('folderPaperToggle'),
   imageToolsBox: document.getElementById('imageToolsBox'),
   autoTrimBtn: document.getElementById('autoTrimBtn'),
@@ -611,6 +619,14 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
     targetCtx.fillStyle = getNoisePattern(targetCtx);
     targetCtx.fillRect(42, 134, 940, 750);
     targetCtx.restore();
+  }
+
+  // Optionally extend foreground layers across the top back tab (shaded deeper for 3D folder separation)
+  if (state.folder?.coverTab !== false) {
+    for (const layer of state.layers) {
+      if (!layer.visible) continue;
+      renderLayer(targetCtx, layer, C);
+    }
   }
 
   // Shade back panel deeper than front pocket
@@ -1324,7 +1340,11 @@ function renderOverlay() {
       overlayCtx.beginPath();
       overlayCtx.rect(-PASTEBOARD_OFFSET, -PASTEBOARD_OFFSET, PASTEBOARD_SIZE, PASTEBOARD_SIZE);
       if (state.shapeMode === 'folder') {
-        traceMacFolderFront(overlayCtx, false);
+        if (state.folder?.coverTab !== false) {
+          traceMacFolderOuter(overlayCtx, false);
+        } else {
+          traceMacFolderFront(overlayCtx, false);
+        }
       } else if (state.hig.canvasTarget === 'fullcanvas') {
         overlayCtx.rect(0, 0, S, S);
       } else {
@@ -2079,6 +2099,9 @@ function syncAllUI() {
       btn.classList.toggle('active', btn.dataset.badgestyle === state.folder.badgeStyle);
     }
   }
+  if (el.folderCoverTabToggle && state.folder) {
+    el.folderCoverTabToggle.checked = state.folder.coverTab !== false;
+  }
   if (el.folderPaperToggle && state.folder) {
     el.folderPaperToggle.checked = Boolean(state.folder.showPaper);
   }
@@ -2236,7 +2259,9 @@ function loadImageFile(file) {
         visible: true,
         assetId,
         x: 0,
-        y: state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0,
+        y: state.shapeMode === 'folder'
+          ? (isOpaqueRect && state.folder?.coverTab !== false ? 0 : FOLDER_POCKET_CENTER_Y)
+          : 0,
         scale: initialScale,
         scaleX: initialScale,
         scaleY: initialScale,
@@ -2805,6 +2830,14 @@ function bindEvents() {
     });
   }
 
+  if (el.folderCoverTabToggle) {
+    el.folderCoverTabToggle.addEventListener('change', (e) => {
+      state.folder.coverTab = e.target.checked;
+      pushHistory();
+      renderAll();
+    });
+  }
+
   if (el.folderPaperToggle) {
     el.folderPaperToggle.addEventListener('change', (e) => {
       state.folder.showPaper = e.target.checked;
@@ -3093,13 +3126,14 @@ function bindEvents() {
     if (!layer) return;
     const { w, h } = getLayerBaseDimensions(layer);
     const isFolder = state.shapeMode === 'folder';
+    const coverTab = isFolder && state.folder?.coverTab !== false;
     const isFullCanvas = !isFolder && state.hig.canvasTarget === 'fullcanvas';
     const targetW = isFolder ? 940 : isFullCanvas ? HIG.CANVAS_SIZE : HIG.SQUIRCLE_SIZE;
-    const targetH = isFolder ? 619 : isFullCanvas ? HIG.CANVAS_SIZE : HIG.SQUIRCLE_SIZE;
+    const targetH = isFolder ? (coverTab ? 754 : 619) : isFullCanvas ? HIG.CANVAS_SIZE : HIG.SQUIRCLE_SIZE;
     const fillScale = Math.max(targetW / w, targetH / h);
     layer.fitMode = 'fullBleed';
     layer.x = 0;
-    layer.y = isFolder ? FOLDER_POCKET_CENTER_Y : 0;
+    layer.y = isFolder ? (coverTab ? 0 : FOLDER_POCKET_CENTER_Y) : 0;
     layer.scale = fillScale;
     layer.scaleX = fillScale;
     layer.scaleY = fillScale;
