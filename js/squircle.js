@@ -47,12 +47,12 @@ export const HIG = {
  * @param {number} radius Nominal corner radius (e.g. 185.4 for 824px)
  * @param {number} smoothing Corner smoothing in [0, 1] (0.6 matches Apple continuous corners)
  */
-export function traceAppleSquircle(ctx, x, y, w, h, radius, smoothing = 0.6) {
+export function traceAppleSquircle(ctx, x, y, w, h, radius, smoothing = 0.6, beginPath = true) {
   const maxR = Math.min(w, h) / 2;
   const r = Math.max(0, Math.min(radius, maxR));
 
   if (r <= 0.001) {
-    ctx.beginPath();
+    if (beginPath) ctx.beginPath();
     ctx.rect(x, y, w, h);
     ctx.closePath();
     return;
@@ -83,7 +83,7 @@ export function traceAppleSquircle(ctx, x, y, w, h, radius, smoothing = 0.6) {
   const bl = (u, v) => [x + u, y + h - v];
   const tl = (u, v) => [x + v, y + u];
 
-  ctx.beginPath();
+  if (beginPath) ctx.beginPath();
 
   // Start on top edge after Top-Left corner
   ctx.moveTo(x + p, y);
@@ -128,7 +128,7 @@ export function createSquirclePath(ctx, x, y, size, radiusRatio = HIG.CORNER_RAT
  * - Right shoulder: y = 201 (flat x = 420 .. 914, top-right radius = 68px)
  * - Bottom: y = 884 (bottom radius = 64px)
  */
-export function traceMacFolderBack(ctx) {
+export function traceMacFolderBack(ctx, beginPath = true) {
   const L = 42;
   const R = 982;
   const tabTop = 134;
@@ -138,7 +138,7 @@ export function traceMacFolderBack(ctx) {
   const rBot = 64;
   const k = 0.55228475;
 
-  ctx.beginPath();
+  if (beginPath) ctx.beginPath();
   // Start after top-left tab corner
   ctx.moveTo(L + rTop, tabTop);
   // Top flat edge of tab
@@ -180,7 +180,7 @@ export function traceMacFolderPaper(ctx) {
  * x = 42 .. 982 (width = 940px), y = 269 .. 888 (height = 619px),
  * top corner radius = 72px, bottom corner radius = 64px.
  */
-export function traceMacFolderFront(ctx) {
+export function traceMacFolderFront(ctx, beginPath = true) {
   const L = 42;
   const R = 982;
   const T = 269;
@@ -189,7 +189,7 @@ export function traceMacFolderFront(ctx) {
   const rBot = 64;
   const k = 0.55228475;
 
-  ctx.beginPath();
+  if (beginPath) ctx.beginPath();
   ctx.moveTo(L + rTop, T);
   ctx.lineTo(R - rTop, T);
   ctx.bezierCurveTo(R - rTop * (1 - k), T, R, T + rTop * (1 - k), R, T + rTop);
@@ -224,10 +224,10 @@ export function drawHIGGrid(ctx, canvasSize = HIG.CANVAS_SIZE, opts = {}) {
 
   // Subtle shaded outer 100px safe gutter
   ctx.save();
-  ctx.fillStyle = 'rgba(0, 212, 255, 0.06)';
+  ctx.fillStyle = 'rgba(0, 212, 255, 0.08)';
   ctx.beginPath();
   ctx.rect(0, 0, S, S);
-  traceAppleSquircle(ctx, M, M, Q, Q, Q * radiusRatio, smoothing);
+  traceAppleSquircle(ctx, M, M, Q, Q, Q * radiusRatio, smoothing, false);
   ctx.fill('evenodd');
   ctx.restore();
 
@@ -278,10 +278,11 @@ export function drawHIGGrid(ctx, canvasSize = HIG.CANVAS_SIZE, opts = {}) {
   ctx.stroke();
 
   // Dimension badges
+  const rDisplay = (Q * radiusRatio).toFixed(1);
   ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif';
   ctx.fillStyle = 'rgba(130, 235, 255, 0.88)';
   ctx.textAlign = 'center';
-  ctx.fillText('100px safe margin (824 × 824 squircle · R185.4)', C, 62);
+  ctx.fillText(`100px safe margin (824 × 824 squircle · R${rDisplay})`, C, 62);
 
   ctx.fillStyle = 'rgba(255, 160, 230, 0.88)';
   ctx.fillText('624 × 624 glyph safe zone', C, S - 46);

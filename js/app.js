@@ -5,21 +5,26 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=11';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=11';
+} from './squircle.js?v=12';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=12';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=11';
+} from './exporters.js?v=12';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
 const PASTEBOARD_SIZE = 3072;
 const PASTEBOARD_OFFSET = 1024;
+const FOLDER_POCKET_CENTER_Y = 66; // (269 + 888) / 2 - 512 = 66.5
 let stageZoom = 1.0;
+
+function getSafeFilename(name) {
+  return (name || 'AppIcon').trim().replace(/[^a-zA-Z0-9._ -]/g, '_') || 'AppIcon';
+}
 
 // In-memory store for non-serializable image assets keyed by assetId
 const imageAssetStore = new Map();
@@ -85,7 +90,6 @@ let state = {
   appearance: 'default', // 'default' | 'dark' | 'clear' | 'clear-dark' | 'tinted'
   tintColor: '#3b82f6',
   showGrid: false,
-  showHandles: true,
   stageView: 'editor', // 'editor' | 'apps' | 'sizes'
   backdrop: 'tahoe',
   activePresetId: initialPreset.id,
@@ -113,6 +117,8 @@ let state = {
       x: 0,
       y: 0,
       scale: 1,
+      scaleX: 1,
+      scaleY: 1,
       rotation: 0,
       flipX: false,
       flipY: false,
@@ -167,7 +173,7 @@ function pushHistoryDebounced() {
 function restoreSnapshot(snapStr) {
   const data = JSON.parse(snapStr);
   state.shapeMode = data.shapeMode || 'app';
-  state.folder = data.folder || { badgeStyle: 'engraved', showPaper: false };
+  state.folder = data.folder || { badgeStyle: 'engraved', showPaper: true };
   state.appearance = data.appearance;
   state.tintColor = data.tintColor;
   state.activePresetId = data.activePresetId;
@@ -200,6 +206,12 @@ masterExportCanvas.width = HIG.CANVAS_SIZE;
 masterExportCanvas.height = HIG.CANVAS_SIZE;
 const masterExportCtx = masterExportCanvas.getContext('2d');
 
+// Reusable offscreen buffer for outer drop shadows
+const shadowTempCanvas = document.createElement('canvas');
+shadowTempCanvas.width = HIG.CANVAS_SIZE;
+shadowTempCanvas.height = HIG.CANVAS_SIZE;
+const shadowTempCtx = shadowTempCanvas.getContext('2d');
+
 // DOM References
 const el = {
   mainCanvas: document.getElementById('mainCanvas'),
@@ -209,6 +221,7 @@ const el = {
   finderIconCanvas: document.getElementById('finderIconCanvas'),
   pasteboardWrap: document.getElementById('pasteboardWrap'),
   canvasFrame: document.getElementById('canvasFrame'),
+  stageZoomControls: document.getElementById('stageZoomControls'),
   zoomOutBtn: document.getElementById('zoomOutBtn'),
   zoomResetBtn: document.getElementById('zoomResetBtn'),
   zoomInBtn: document.getElementById('zoomInBtn'),
@@ -220,7 +233,6 @@ const el = {
   tintColorBar: document.getElementById('tintColorBar'),
   tintColorInput: document.getElementById('tintColorInput'),
   gridToggleBtn: document.getElementById('gridToggleBtn'),
-  handlesToggleBtn: document.getElementById('handlesToggleBtn'),
   helpBtn: document.getElementById('helpBtn'),
   helpModal: document.getElementById('helpModal'),
   closeHelpBtn: document.getElementById('closeHelpBtn'),
@@ -269,6 +281,8 @@ const el = {
   layerRadiusVal: document.getElementById('layerRadiusVal'),
   flipXBtn: document.getElementById('flipXBtn'),
   flipYBtn: document.getElementById('flipYBtn'),
+  layerEffectsBox: document.getElementById('layerEffectsBox'),
+  layerEffectsNote: document.getElementById('layerEffectsNote'),
   layerShadowToggle: document.getElementById('layerShadowToggle'),
   layerShadowControls: document.getElementById('layerShadowControls'),
   layerShadowSlider: document.getElementById('layerShadowSlider'),
@@ -283,8 +297,10 @@ const el = {
   sizesPreviewGrid: document.getElementById('sizesPreviewGrid'),
   finderAppTitle: document.getElementById('finderAppTitle'),
   finderAppName: document.getElementById('finderAppName'),
+  finderAppKind: document.getElementById('finderAppKind'),
   presetsGrid: document.getElementById('presetsGrid'),
   randomPresetBtn: document.getElementById('randomPresetBtn'),
+  bgSectionTitle: document.getElementById('bgSectionTitle'),
   reverseStopsBtn: document.getElementById('reverseStopsBtn'),
   bgTypeControl: document.getElementById('bgTypeControl'),
   bgAngleRow: document.getElementById('bgAngleRow'),
@@ -294,8 +310,11 @@ const el = {
   addStopBtn: document.getElementById('addStopBtn'),
   glass27Btn: document.getElementById('glass27Btn'),
   resetGlassBtn: document.getElementById('resetGlassBtn'),
+  higSectionTitle: document.getElementById('higSectionTitle'),
   canvasTargetControl: document.getElementById('canvasTargetControl'),
   squircleGeometryControls: document.getElementById('squircleGeometryControls'),
+  squircleShapeSliders: document.getElementById('squircleShapeSliders'),
+  outerShadowLabel: document.getElementById('outerShadowLabel'),
   rimIntensitySlider: document.getElementById('rimIntensitySlider'),
   rimIntensityVal: document.getElementById('rimIntensityVal'),
   rimWidthSlider: document.getElementById('rimWidthSlider'),
@@ -434,10 +453,8 @@ function renderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
 
   // 1. Apple HIG Outer Drop Shadow (skipped in Xcode 27 unmasked full-bleed mode)
   if (!isFullCanvas && state.hig.outerShadow) {
-    const shadowTemp = document.createElement('canvas');
-    shadowTemp.width = S;
-    shadowTemp.height = S;
-    const stx = shadowTemp.getContext('2d');
+    const stx = shadowTempCtx;
+    stx.clearRect(0, 0, S, S);
 
     // Primary Apple HIG shadow: Y +12, Blur 28, #000 50%
     stx.save();
@@ -469,7 +486,7 @@ function renderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
     stx.fill();
     stx.restore();
 
-    targetCtx.drawImage(shadowTemp, 0, 0);
+    targetCtx.drawImage(shadowTempCanvas, 0, 0);
   }
 
   // 2. Clip to 824x824 Continuous Apple Squircle
@@ -522,6 +539,9 @@ function renderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
 function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
   const S = HIG.CANVAS_SIZE; // 1024
   const C = S / 2; // 512
+  const app = state.appearance;
+  const isClear = app === 'clear' || app === 'clear-dark';
+  const tintedRgb = app === 'tinted' ? hexToRgb(state.tintColor) : { r: 255, g: 255, b: 255 };
 
   targetCtx.save();
   targetCtx.clearRect(0, 0, targetSize, targetSize);
@@ -530,10 +550,8 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
 
   // 1. Apple macOS 27 Folder Outer Drop Shadow (Y +10, Blur 22, 38% opacity + subtle ambient)
   if (state.hig.outerShadow) {
-    const shadowTemp = document.createElement('canvas');
-    shadowTemp.width = S;
-    shadowTemp.height = S;
-    const stx = shadowTemp.getContext('2d');
+    const stx = shadowTempCtx;
+    stx.clearRect(0, 0, S, S);
 
     stx.save();
     stx.shadowColor = 'rgba(0, 0, 0, 0.38)';
@@ -568,7 +586,7 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
     stx.fill();
     stx.restore();
 
-    targetCtx.drawImage(shadowTemp, 0, 0);
+    targetCtx.drawImage(shadowTempCanvas, 0, 0);
   }
 
   // 2. Back Panel & Top-Left S-Curve Tab (x: 42..982, y: 134..884)
@@ -576,13 +594,30 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
   traceMacFolderBack(targetCtx);
   targetCtx.clip();
 
+  // In Clear modes, keep the back panel above the front pocket so translucent layers don't double-muddy
+  if (isClear) {
+    targetCtx.beginPath();
+    targetCtx.rect(0, 0, S, S);
+    traceMacFolderFront(targetCtx, false);
+    targetCtx.clip('evenodd');
+  }
+
   renderBackground(targetCtx, 42, 134, 940, 750);
 
-  // Shade back panel ~14% deeper than front pocket (matching folder2.png: 92,191,236 -> 69,175,225)
+  if (state.glass.noise > 0.002) {
+    targetCtx.save();
+    targetCtx.globalAlpha = state.glass.noise * 0.45;
+    targetCtx.fillStyle = getNoisePattern(targetCtx);
+    targetCtx.fillRect(42, 134, 940, 750);
+    targetCtx.restore();
+  }
+
+  // Shade back panel deeper than front pocket
   const backShade = targetCtx.createLinearGradient(42, 134, 42, 240);
-  backShade.addColorStop(0, 'rgba(0, 0, 0, 0.08)');
-  backShade.addColorStop(0.15, 'rgba(0, 0, 0, 0.15)');
-  backShade.addColorStop(1, 'rgba(0, 0, 0, 0.21)');
+  const shadeScale = isClear ? 0.45 : 1;
+  backShade.addColorStop(0, `rgba(0, 0, 0, ${(0.08 * shadeScale).toFixed(3)})`);
+  backShade.addColorStop(0.15, `rgba(0, 0, 0, ${(0.15 * shadeScale).toFixed(3)})`);
+  backShade.addColorStop(1, `rgba(0, 0, 0, ${(0.21 * shadeScale).toFixed(3)})`);
   targetCtx.fillStyle = backShade;
   targetCtx.fillRect(42, 134, 940, 750);
 
@@ -590,9 +625,9 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
   targetCtx.save();
   traceMacFolderBack(targetCtx);
   const tabBevel = targetCtx.createLinearGradient(0, 134, 0, 225);
-  tabBevel.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-  tabBevel.addColorStop(0.45, 'rgba(255, 255, 255, 0.32)');
-  tabBevel.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  tabBevel.addColorStop(0, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0.55)`);
+  tabBevel.addColorStop(0.45, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0.32)`);
+  tabBevel.addColorStop(1, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0)`);
   targetCtx.strokeStyle = tabBevel;
   targetCtx.lineWidth = 10;
   targetCtx.stroke();
@@ -600,18 +635,35 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
 
   targetCtx.restore();
 
-  // 3. Crisp White Inner Paper Strip (x: 73..951, y: 232..352, R: 42px) — on by default in macOS 27
+  // 3. Inner Paper Strip (x: 73..951, y: 232..352, R: 42px) — on by default in macOS 27
   if (state.folder?.showPaper !== false) {
     targetCtx.save();
     traceMacFolderBack(targetCtx);
     targetCtx.clip();
+
+    if (isClear) {
+      targetCtx.beginPath();
+      targetCtx.rect(0, 0, S, S);
+      traceMacFolderFront(targetCtx, false);
+      targetCtx.clip('evenodd');
+    }
 
     targetCtx.save();
     targetCtx.shadowColor = 'rgba(0, 0, 0, 0.12)';
     targetCtx.shadowBlur = 6;
     targetCtx.shadowOffsetY = -1;
     traceMacFolderPaper(targetCtx);
-    targetCtx.fillStyle = '#ffffff';
+    if (app === 'clear') {
+      targetCtx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+    } else if (app === 'clear-dark') {
+      targetCtx.fillStyle = 'rgba(220, 232, 255, 0.34)';
+    } else if (app === 'dark') {
+      targetCtx.fillStyle = 'rgba(228, 234, 244, 0.9)';
+    } else if (app === 'tinted') {
+      targetCtx.fillStyle = `rgba(${Math.round(tintedRgb.r * 0.3 + 178)}, ${Math.round(tintedRgb.g * 0.3 + 178)}, ${Math.round(tintedRgb.b * 0.3 + 178)}, 0.88)`;
+    } else {
+      targetCtx.fillStyle = '#ffffff';
+    }
     targetCtx.fill();
     targetCtx.restore();
 
@@ -633,12 +685,12 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
     targetCtx.restore();
   }
 
-  // Exact macOS 27 Front Pocket Top Lip Highlight (y = 269..286 smooth 16px top bevel, no dark groove)
+  // Exact macOS 27 Front Pocket Top Lip Highlight (y = 269..286 smooth 16px top bevel)
   targetCtx.save();
   const topLip = targetCtx.createLinearGradient(42, 269, 42, 287);
-  topLip.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-  topLip.addColorStop(0.35, 'rgba(255, 255, 255, 0.18)');
-  topLip.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  topLip.addColorStop(0, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0.42)`);
+  topLip.addColorStop(0.35, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0.18)`);
+  topLip.addColorStop(1, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, 0)`);
   targetCtx.fillStyle = topLip;
   targetCtx.fillRect(42, 269, 940, 20);
 
@@ -656,17 +708,53 @@ function renderFolderIcon(targetCtx, targetSize = HIG.CANVAS_SIZE, opts = {}) {
     renderLayer(targetCtx, layer, C);
   }
 
-  // Subtle edge rim on Front Pocket
-  if (state.glass.rimIntensity > 0.01) {
+  // Liquid Glass Top Sheen on Front Pocket
+  const { sheen, rimIntensity, rimWidth, innerGlow } = state.glass;
+  if (sheen > 0.005) {
+    targetCtx.save();
+    const sheenGrad = targetCtx.createLinearGradient(42, 269, 42, 269 + 619 * 0.62);
+    sheenGrad.addColorStop(0, `rgba(255, 255, 255, ${(sheen * 0.48).toFixed(3)})`);
+    sheenGrad.addColorStop(0.42, `rgba(255, 255, 255, ${(sheen * 0.12).toFixed(3)})`);
+    sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    targetCtx.fillStyle = sheenGrad;
+    targetCtx.fillRect(42, 269, 940, 619 * 0.65);
+
+    const domeGrad = targetCtx.createRadialGradient(512, 175, 60, 512, 320, 580);
+    domeGrad.addColorStop(0, `rgba(255, 255, 255, ${(sheen * 0.34).toFixed(3)})`);
+    domeGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    targetCtx.fillStyle = domeGrad;
+    targetCtx.fillRect(42, 269, 940, 619);
+    targetCtx.restore();
+  }
+
+  // Liquid Glass Inner Depth Glow following Front Pocket contour
+  if (innerGlow > 0.005) {
     targetCtx.save();
     traceMacFolderFront(targetCtx);
-    const pocketRim = targetCtx.createLinearGradient(42, 269, 42, 888);
-    pocketRim.addColorStop(0, `rgba(255, 255, 255, ${(state.glass.rimIntensity * 0.55).toFixed(3)})`);
-    pocketRim.addColorStop(0.15, `rgba(255, 255, 255, ${(state.glass.rimIntensity * 0.12).toFixed(3)})`);
-    pocketRim.addColorStop(0.85, 'rgba(0, 0, 0, 0.04)');
-    pocketRim.addColorStop(1, 'rgba(0, 0, 0, 0.12)');
+    const bevelGrad = targetCtx.createLinearGradient(42, 269, 42, 888);
+    bevelGrad.addColorStop(0, `rgba(255, 255, 255, ${(innerGlow * 0.48).toFixed(3)})`);
+    bevelGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.03)');
+    bevelGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.05)');
+    bevelGrad.addColorStop(1, `rgba(0, 0, 0, ${(innerGlow * 0.42).toFixed(3)})`);
+    targetCtx.strokeStyle = bevelGrad;
+    targetCtx.lineWidth = 34;
+    targetCtx.filter = 'blur(14px)';
+    targetCtx.stroke();
+    targetCtx.filter = 'none';
+    targetCtx.restore();
+  }
+
+  // Specular Edge Rim on Front Pocket (lineWidth = rimWidth * 2 because outer half is clipped)
+  if (rimIntensity > 0.005 && rimWidth > 0) {
+    targetCtx.save();
+    traceMacFolderFront(targetCtx);
+    const pocketRim = targetCtx.createLinearGradient(42, 269, 982, 888);
+    pocketRim.addColorStop(0, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, ${(rimIntensity * 0.72).toFixed(3)})`);
+    pocketRim.addColorStop(0.28, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, ${(rimIntensity * 0.24).toFixed(3)})`);
+    pocketRim.addColorStop(0.72, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, ${(rimIntensity * 0.12).toFixed(3)})`);
+    pocketRim.addColorStop(1, `rgba(${tintedRgb.r}, ${tintedRgb.g}, ${tintedRgb.b}, ${(rimIntensity * 0.34).toFixed(3)})`);
     targetCtx.strokeStyle = pocketRim;
-    targetCtx.lineWidth = Math.max(3, state.glass.rimWidth);
+    targetCtx.lineWidth = rimWidth * 2;
     targetCtx.stroke();
     targetCtx.restore();
   }
@@ -729,17 +817,18 @@ function renderBackground(ctx, x, y, w, h) {
 
   // Default full-color background
   const bg = state.background;
-  const stops = [...bg.stops].sort((a, b) => a.pos - b.pos);
-
   if (bg.type === 'solid') {
-    ctx.fillStyle = stops[0]?.color || '#2563eb';
+    ctx.fillStyle = bg.stops[0]?.color || '#2563eb';
     ctx.fillRect(x, y, w, h);
     return;
   }
 
+  const stops = [...bg.stops].sort((a, b) => a.pos - b.pos);
+  const clampStop = (pos) => Math.max(0, Math.min(1, pos / 100));
+
   if (bg.type === 'radial') {
     const grad = ctx.createRadialGradient(x + w * 0.5, y + h * 0.35, 12, x + w * 0.5, y + h * 0.5, w * 0.72);
-    for (const s of stops) grad.addColorStop(s.pos / 100, s.color);
+    for (const s of stops) grad.addColorStop(clampStop(s.pos), s.color);
     ctx.fillStyle = grad;
     ctx.fillRect(x, y, w, h);
     return;
@@ -748,7 +837,7 @@ function renderBackground(ctx, x, y, w, h) {
   if (bg.type === 'conic' && typeof ctx.createConicGradient === 'function') {
     const rad = ((bg.angle - 90) * Math.PI) / 180;
     const grad = ctx.createConicGradient(rad, x + w / 2, y + h / 2);
-    for (const s of stops) grad.addColorStop(s.pos / 100, s.color);
+    for (const s of stops) grad.addColorStop(clampStop(s.pos), s.color);
     ctx.fillStyle = grad;
     ctx.fillRect(x, y, w, h);
     return;
@@ -762,7 +851,7 @@ function renderBackground(ctx, x, y, w, h) {
   const dx = Math.cos(rad) * len;
   const dy = Math.sin(rad) * len;
   const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
-  for (const s of stops) grad.addColorStop(s.pos / 100, s.color);
+  for (const s of stops) grad.addColorStop(clampStop(s.pos), s.color);
   ctx.fillStyle = grad;
   ctx.fillRect(x, y, w, h);
 
@@ -800,11 +889,25 @@ function renderBackground(ctx, x, y, w, h) {
   }
 }
 
+function isDarkBackground() {
+  if (state.appearance === 'dark' || state.appearance === 'clear-dark' || state.appearance === 'tinted') {
+    return true;
+  }
+  if (state.appearance === 'clear') return false;
+  const stops = state.background.stops || [];
+  if (!stops.length) return false;
+  let totalLum = 0;
+  for (const s of stops) {
+    const { r, g, b } = hexToRgb(s.color);
+    totalLum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+  return totalLum / stops.length < 0.32;
+}
+
 function renderLayer(ctx, layer, center) {
-  const { sw, sh, scaleY } = getLayerScaledSize(layer);
+  const { baseW, baseH, sw, sh, scaleX, scaleY } = getLayerScaledSize(layer);
   const drawW = Math.max(4, sw);
   const drawH = Math.max(4, sh);
-  const scale = Math.max(0.05, scaleY);
 
   const temp = document.createElement('canvas');
   const pad = 96;
@@ -848,16 +951,29 @@ function renderLayer(ctx, layer, center) {
     }
     tctx.restore();
   } else if (layer.type === 'text') {
-    tctx.save();
-    const content = layer.text || 'A';
-    const baseFontSize = content.length <= 2 ? 360 : content.length <= 4 ? 250 : 150;
-    const fontSize = Math.round(baseFontSize * scale);
-    tctx.font = `${layer.fontWeight || '700'} ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple Color Emoji", sans-serif`;
-    tctx.textAlign = 'center';
-    tctx.textBaseline = 'middle';
-    tctx.fillStyle = layer.color || '#ffffff';
-    tctx.fillText(content, pad + drawW / 2, pad + drawH / 2 + fontSize * 0.04);
-    tctx.restore();
+    const content = layer.text ?? '';
+    if (content.length > 0) {
+      tctx.save();
+      tctx.translate(pad + drawW / 2, pad + drawH / 2);
+      tctx.scale(scaleX, scaleY);
+      const charCount = [...content].length;
+      const baseFontSize = charCount <= 2 ? 360 : charCount <= 4 ? 240 : 160;
+      const fontFamily = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Apple Color Emoji", sans-serif';
+      const weight = layer.fontWeight || '700';
+      tctx.font = `${weight} ${baseFontSize}px ${fontFamily}`;
+      // Auto-fit wide strings inside baseW so multi-character text never clips
+      const measuredW = tctx.measureText(content).width;
+      const maxTextW = baseW * 0.94;
+      const fittedFontSize = measuredW > maxTextW && measuredW > 0
+        ? Math.max(24, Math.floor((baseFontSize * maxTextW) / measuredW))
+        : baseFontSize;
+      tctx.font = `${weight} ${fittedFontSize}px ${fontFamily}`;
+      tctx.textAlign = 'center';
+      tctx.textBaseline = 'middle';
+      tctx.fillStyle = layer.color || '#ffffff';
+      tctx.fillText(content, 0, fittedFontSize * 0.04);
+      tctx.restore();
+    }
   }
   tctx.restore();
 
@@ -866,12 +982,20 @@ function renderLayer(ctx, layer, center) {
   const isFolderFrosted = state.shapeMode === 'folder' && state.folder?.badgeStyle === 'frosted';
 
   if (isFolderEngraved) {
-    // Exact macOS 27 debossed tonal engraving (measured from folder1.png: 14.5% darker than pocket
-    // at every Y coordinate, with a soft 2px top inner shadow and 2px bottom white catch-light).
-    // 1. Tonal 14.5% dark recessed fill (lets the exact pocket gradient show through at 0.855x brightness!)
+    const darkBg = isDarkBackground();
+    const isTinted = state.appearance === 'tinted';
+    const tintRgb = isTinted ? hexToRgb(state.tintColor) : null;
+
+    // 1. Tonal recessed fill (adapts to dark / tinted / light folders so it stays legible)
     tctx.save();
     tctx.globalCompositeOperation = 'source-in';
-    tctx.fillStyle = 'rgba(0, 0, 0, 0.148)';
+    if (isTinted && tintRgb) {
+      tctx.fillStyle = `rgba(${tintRgb.r}, ${tintRgb.g}, ${tintRgb.b}, 0.28)`;
+    } else if (darkBg) {
+      tctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    } else {
+      tctx.fillStyle = 'rgba(0, 0, 0, 0.148)';
+    }
     tctx.fillRect(0, 0, tw, th);
     tctx.restore();
 
@@ -884,7 +1008,7 @@ function renderLayer(ctx, layer, center) {
     istx.globalCompositeOperation = 'destination-out';
     istx.drawImage(temp, 0, 2.5);
     istx.globalCompositeOperation = 'source-in';
-    istx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    istx.fillStyle = darkBg ? 'rgba(0, 0, 0, 0.45)' : 'rgba(0, 0, 0, 0.22)';
     istx.fillRect(0, 0, tw, th);
 
     tctx.save();
@@ -901,7 +1025,9 @@ function renderLayer(ctx, layer, center) {
     brtx.globalCompositeOperation = 'destination-out';
     brtx.drawImage(temp, 0, -2.5);
     brtx.globalCompositeOperation = 'source-in';
-    brtx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    brtx.fillStyle = isTinted && tintRgb
+      ? `rgba(${tintRgb.r}, ${tintRgb.g}, ${tintRgb.b}, 0.55)`
+      : darkBg ? 'rgba(255, 255, 255, 0.26)' : 'rgba(255, 255, 255, 0.42)';
     brtx.fillRect(0, 0, tw, th);
 
     tctx.save();
@@ -954,24 +1080,26 @@ function renderLayer(ctx, layer, center) {
     tctx.restore();
   }
 
-  // Apply Tinted / Clear system appearance treatments to foreground
-  if (state.appearance === 'tinted') {
-    tctx.save();
-    tctx.globalCompositeOperation = 'source-atop';
-    tctx.fillStyle = state.tintColor;
-    tctx.globalAlpha = 0.88;
-    tctx.fillRect(0, 0, tw, th);
-    tctx.restore();
-  } else if (state.appearance === 'clear' || state.appearance === 'clear-dark') {
-    tctx.save();
-    tctx.globalCompositeOperation = 'source-atop';
-    const cg = tctx.createLinearGradient(0, pad, 0, pad + drawH);
-    cg.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
-    cg.addColorStop(1, state.appearance === 'clear-dark' ? 'rgba(180, 210, 255, 0.55)' : 'rgba(215, 232, 255, 0.72)');
-    tctx.fillStyle = cg;
-    tctx.globalAlpha = 0.76;
-    tctx.fillRect(0, 0, tw, th);
-    tctx.restore();
+  // Apply Tinted / Clear system appearance treatments to foreground (skip overwriting Engraved detail)
+  if (!isFolderEngraved) {
+    if (state.appearance === 'tinted') {
+      tctx.save();
+      tctx.globalCompositeOperation = 'source-atop';
+      tctx.fillStyle = state.tintColor;
+      tctx.globalAlpha = 0.88;
+      tctx.fillRect(0, 0, tw, th);
+      tctx.restore();
+    } else if (state.appearance === 'clear' || state.appearance === 'clear-dark') {
+      tctx.save();
+      tctx.globalCompositeOperation = 'source-atop';
+      const cg = tctx.createLinearGradient(0, pad, 0, pad + drawH);
+      cg.addColorStop(0, 'rgba(255, 255, 255, 0.94)');
+      cg.addColorStop(1, state.appearance === 'clear-dark' ? 'rgba(180, 210, 255, 0.55)' : 'rgba(215, 232, 255, 0.72)');
+      tctx.fillStyle = cg;
+      tctx.globalAlpha = 0.76;
+      tctx.fillRect(0, 0, tw, th);
+      tctx.restore();
+    }
   }
 
   // Draw onto main canvas with transforms + optional 3D elevation shadow
@@ -1072,26 +1200,61 @@ function getPhotoshopHandles(sw, sh) {
   ];
 }
 
+function getRotatedResizeCursor(handleId, rotationDeg = 0) {
+  const baseAngles = {
+    n: 0,
+    ne: 45,
+    e: 90,
+    se: 135,
+    s: 180,
+    sw: 225,
+    w: 270,
+    nw: 315,
+  };
+  const base = baseAngles[handleId];
+  if (base == null) return 'pointer';
+  const angle = ((base + (rotationDeg || 0)) % 180 + 180) % 180;
+  if (angle < 22.5 || angle >= 157.5) return 'ns-resize';
+  if (angle < 67.5) return 'nesw-resize';
+  if (angle < 112.5) return 'ew-resize';
+  return 'nwse-resize';
+}
+
 function renderOverlay() {
   const S = HIG.CANVAS_SIZE;
   overlayCtx.clearRect(0, 0, PASTEBOARD_SIZE, PASTEBOARD_SIZE);
 
   overlayCtx.save();
   // Translate so (0, 0)..(1024, 1024) maps to the center 1024x1024 icon frame,
-  // while (-512..-1536) is the surrounding pasteboard!
+  // while (-1024..0) and (1024..2048) are the surrounding pasteboard!
   overlayCtx.translate(PASTEBOARD_OFFSET, PASTEBOARD_OFFSET);
 
   if (state.showGrid) {
     if (state.shapeMode === 'folder') {
+      const pocketCenterY = S / 2 + FOLDER_POCKET_CENTER_Y;
       overlayCtx.save();
       traceMacFolderBack(overlayCtx);
       overlayCtx.strokeStyle = 'rgba(56, 217, 255, 0.55)';
       overlayCtx.lineWidth = 2.5;
       overlayCtx.stroke();
-      traceMacFolderFront(overlayCtx, state.hig.smoothing);
+      traceMacFolderFront(overlayCtx);
       overlayCtx.strokeStyle = 'rgba(255, 115, 215, 0.65)';
       overlayCtx.lineWidth = 2.5;
       overlayCtx.stroke();
+
+      // Folder pocket center axes & badge safe box
+      overlayCtx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      overlayCtx.lineWidth = 1.5;
+      overlayCtx.setLineDash([6, 6]);
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(S / 2, 269);
+      overlayCtx.lineTo(S / 2, 888);
+      overlayCtx.moveTo(42, pocketCenterY);
+      overlayCtx.lineTo(982, pocketCenterY);
+      overlayCtx.stroke();
+
+      overlayCtx.strokeStyle = 'rgba(255, 115, 215, 0.42)';
+      overlayCtx.strokeRect(S / 2 - 220, pocketCenterY - 200, 440, 400);
       overlayCtx.restore();
     } else {
       drawHIGGrid(overlayCtx, S, {
@@ -1103,20 +1266,27 @@ function renderOverlay() {
 
   // Snap guides while dragging
   if (isDragging && (activeSnapGuides.x || activeSnapGuides.y)) {
+    const isFolder = state.shapeMode === 'folder';
+    const guideCenterY = isFolder ? S / 2 + FOLDER_POCKET_CENTER_Y : S / 2;
+    const minX = isFolder ? 42 : (state.hig.canvasTarget === 'fullcanvas' ? 0 : HIG.MARGIN);
+    const maxX = isFolder ? 982 : (state.hig.canvasTarget === 'fullcanvas' ? S : S - HIG.MARGIN);
+    const minY = isFolder ? 269 : (state.hig.canvasTarget === 'fullcanvas' ? 0 : HIG.MARGIN);
+    const maxY = isFolder ? 888 : (state.hig.canvasTarget === 'fullcanvas' ? S : S - HIG.MARGIN);
+
     overlayCtx.save();
     overlayCtx.strokeStyle = '#ffcf40';
     overlayCtx.lineWidth = 2;
     overlayCtx.setLineDash([8, 6]);
     if (activeSnapGuides.x) {
       overlayCtx.beginPath();
-      overlayCtx.moveTo(S / 2, HIG.MARGIN);
-      overlayCtx.lineTo(S / 2, S - HIG.MARGIN);
+      overlayCtx.moveTo(S / 2, minY);
+      overlayCtx.lineTo(S / 2, maxY);
       overlayCtx.stroke();
     }
     if (activeSnapGuides.y) {
       overlayCtx.beginPath();
-      overlayCtx.moveTo(HIG.MARGIN, S / 2);
-      overlayCtx.lineTo(S - HIG.MARGIN, S / 2);
+      overlayCtx.moveTo(minX, guideCenterY);
+      overlayCtx.lineTo(maxX, guideCenterY);
       overlayCtx.stroke();
     }
     overlayCtx.restore();
@@ -1134,7 +1304,7 @@ function renderOverlay() {
   const cy = S / 2 + (layer.y || 0);
   const rot = ((layer.rotation || 0) * Math.PI) / 180;
 
-  // Draw a subtle 24% opacity Photoshop/Figma "crop ghost" of the active image outside the icon/folder pocket
+  // Draw a subtle 24% opacity Photoshop/Figma "crop ghost" of the active image OUTSIDE the icon/folder pocket
   if (layer.type === 'image') {
     const imgCanvas = getProcessedImageCanvas(layer);
     if (imgCanvas) {
@@ -1142,7 +1312,9 @@ function renderOverlay() {
       overlayCtx.beginPath();
       overlayCtx.rect(-PASTEBOARD_OFFSET, -PASTEBOARD_OFFSET, PASTEBOARD_SIZE, PASTEBOARD_SIZE);
       if (state.shapeMode === 'folder') {
-        traceMacFolderFront(overlayCtx, state.hig.smoothing);
+        traceMacFolderFront(overlayCtx, false);
+      } else if (state.hig.canvasTarget === 'fullcanvas') {
+        overlayCtx.rect(0, 0, S, S);
       } else {
         traceAppleSquircle(
           overlayCtx,
@@ -1151,7 +1323,8 @@ function renderOverlay() {
           HIG.SQUIRCLE_SIZE,
           HIG.SQUIRCLE_SIZE,
           state.hig.cornerRadius,
-          state.hig.smoothing
+          state.hig.smoothing,
+          false
         );
       }
       overlayCtx.clip('evenodd');
@@ -1160,46 +1333,53 @@ function renderOverlay() {
       overlayCtx.translate(cx, cy);
       overlayCtx.rotate(rot);
       overlayCtx.scale(layer.flipX ? -1 : 1, layer.flipY ? -1 : 1);
+      if (layer.cornerRadius > 0) {
+        const rad = Math.min(sw, sh) * (layer.cornerRadius / 100);
+        traceAppleSquircle(overlayCtx, -sw / 2, -sh / 2, sw, sh, rad, 0.6);
+        overlayCtx.clip();
+      }
       overlayCtx.drawImage(imgCanvas, -sw / 2, -sh / 2, sw, sh);
       overlayCtx.restore();
     }
   }
 
+  const uiScale = 1 / Math.max(0.5, Math.min(1, stageZoom));
   overlayCtx.save();
   overlayCtx.translate(cx, cy);
   overlayCtx.rotate(rot);
 
   // Subtle dark outer line + crisp Photoshop cyan-blue 2px transform frame
   overlayCtx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-  overlayCtx.lineWidth = 4;
+  overlayCtx.lineWidth = 4 * uiScale;
   overlayCtx.strokeRect(-sw / 2, -sh / 2, sw, sh);
 
   overlayCtx.strokeStyle = '#18a0fb';
-  overlayCtx.lineWidth = 2.25;
+  overlayCtx.lineWidth = 2.25 * uiScale;
   overlayCtx.strokeRect(-sw / 2, -sh / 2, sw, sh);
 
   // Rotation stem & top handle
+  const rotStem = 36 * uiScale;
   overlayCtx.beginPath();
   overlayCtx.moveTo(0, -sh / 2);
-  overlayCtx.lineTo(0, -sh / 2 - 36);
+  overlayCtx.lineTo(0, -sh / 2 - rotStem);
   overlayCtx.stroke();
 
   // Crisp Photoshop square anchor points
-  const hs = 15;
+  const hs = 15 * uiScale;
   for (const h of getPhotoshopHandles(sw, sh)) {
     overlayCtx.fillStyle = '#ffffff';
     overlayCtx.strokeStyle = '#18a0fb';
-    overlayCtx.lineWidth = 2.5;
+    overlayCtx.lineWidth = 2.5 * uiScale;
     overlayCtx.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
     overlayCtx.strokeRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
   }
 
   // Top rotation circle
   overlayCtx.beginPath();
-  overlayCtx.arc(0, -sh / 2 - 38, 8.5, 0, Math.PI * 2);
+  overlayCtx.arc(0, -sh / 2 - rotStem - 2 * uiScale, 8.5 * uiScale, 0, Math.PI * 2);
   overlayCtx.fillStyle = '#ffffff';
   overlayCtx.fill();
-  overlayCtx.lineWidth = 2.5;
+  overlayCtx.lineWidth = 2.5 * uiScale;
   overlayCtx.strokeStyle = '#18a0fb';
   overlayCtx.stroke();
 
@@ -1303,13 +1483,40 @@ function renderSizesPreview() {
   fctx.clearRect(0, 0, 128, 128);
   fctx.drawImage(downsampleCanvas(masterExportCanvas, 128), 0, 0);
   const name = state.iconName || 'AppIcon';
-  el.finderAppTitle.textContent = name;
-  el.finderAppName.textContent = `${name}.app`;
+  const isFolder = state.shapeMode === 'folder';
+  const displayName = isFolder ? name : `${name}.app`;
+  el.finderAppTitle.textContent = displayName;
+  el.finderAppName.textContent = displayName;
+  if (el.finderAppKind) {
+    el.finderAppKind.textContent = `${isFolder ? 'Folder' : 'Application'} — 1024 × 1024 px`;
+  }
 }
 
 // ==========================================
 // UI Synchronization & Presets Rendering
 // ==========================================
+
+function ensureDefaultAppearanceForBgEdit() {
+  if (
+    state.appearance === 'clear' ||
+    state.appearance === 'clear-dark' ||
+    state.appearance === 'tinted'
+  ) {
+    state.appearance = 'default';
+    for (const btn of el.appearanceControl.querySelectorAll('.seg-btn')) {
+      btn.classList.toggle('active', btn.dataset.appearance === 'default');
+    }
+    el.tintColorBar.classList.add('hidden');
+    showToast('Switched appearance to Default to show custom fill');
+  }
+}
+
+function syncSolidFlatCheckbox() {
+  const flatCheck = el.stopsList.querySelector('.solid-flat-check');
+  if (flatCheck) {
+    flatCheck.checked = state.glass.sheen <= 0.01 && state.glass.innerGlow <= 0.01;
+  }
+}
 
 function renderPresetsGrid() {
   el.presetsGrid.innerHTML = '';
@@ -1321,6 +1528,8 @@ function renderPresetsGrid() {
     const stops = preset.background.stops.map((s) => `${s.color} ${s.pos}%`).join(', ');
     if (preset.appearance === 'clear') {
       btn.style.background = 'linear-gradient(135deg, rgba(255,255,255,0.55), rgba(180,220,255,0.22))';
+    } else if (preset.appearance === 'clear-dark') {
+      btn.style.background = 'linear-gradient(135deg, rgba(64,78,108,0.68), rgba(16,20,30,0.55))';
     } else if (preset.background.type === 'radial') {
       btn.style.background = `radial-gradient(circle at 50% 35%, ${stops})`;
     } else {
@@ -1412,6 +1621,7 @@ function renderStopsList() {
     hexInput.spellcheck = false;
 
     const applySolidColor = (hex, commit = false) => {
+      ensureDefaultAppearanceForBgEdit();
       primaryStop.color = hex;
       colorInput.value = hex;
       hexInput.value = hex;
@@ -1433,6 +1643,7 @@ function renderStopsList() {
       let val = e.target.value.trim();
       if (!val.startsWith('#')) val = `#${val}`;
       if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+        ensureDefaultAppearanceForBgEdit();
         primaryStop.color = val.toLowerCase();
         colorInput.value = primaryStop.color;
         state.activePresetId = null;
@@ -1469,6 +1680,7 @@ function renderStopsList() {
     flatRow.className = 'switch-label';
     const flatCheck = document.createElement('input');
     flatCheck.type = 'checkbox';
+    flatCheck.className = 'solid-flat-check';
     flatCheck.checked = state.glass.sheen <= 0.01 && state.glass.innerGlow <= 0.01;
     flatCheck.addEventListener('change', (e) => {
       if (e.target.checked) {
@@ -1499,6 +1711,7 @@ function renderStopsList() {
     colorInput.type = 'color';
     colorInput.value = stop.color;
     colorInput.addEventListener('input', (e) => {
+      ensureDefaultAppearanceForBgEdit();
       stop.color = e.target.value;
       state.activePresetId = null;
       hexLabel.textContent = stop.color;
@@ -1520,12 +1733,16 @@ function renderStopsList() {
     posSlider.max = 100;
     posSlider.value = stop.pos;
     posSlider.addEventListener('input', (e) => {
+      ensureDefaultAppearanceForBgEdit();
       stop.pos = Number(e.target.value);
       posLabel.textContent = `${stop.pos}%`;
       state.activePresetId = null;
       renderAll();
     });
-    posSlider.addEventListener('change', () => pushHistory());
+    posSlider.addEventListener('change', () => {
+      pushHistory();
+      renderPresetsGrid();
+    });
 
     const posLabel = document.createElement('span');
     posLabel.className = 'stop-pos-label';
@@ -1539,8 +1756,11 @@ function renderStopsList() {
     delBtn.style.opacity = state.background.stops.length <= 2 ? '0.25' : '1';
     delBtn.addEventListener('click', () => {
       if (state.background.stops.length <= 2) return;
+      ensureDefaultAppearanceForBgEdit();
       state.background.stops.splice(idx, 1);
+      state.activePresetId = null;
       pushHistory();
+      renderPresetsGrid();
       renderStopsList();
       renderAll();
     });
@@ -1573,7 +1793,7 @@ function duplicateLayer(layer) {
   copy.y = (layer.y || 0) + 24;
   state.layers.push(copy);
   state.selectedLayerId = copy.id;
-  state.showHandles = true;
+  isTransformActive = true;
   pushHistory();
   syncAllUI();
   renderAll();
@@ -1720,13 +1940,15 @@ function syncActiveLayerInspector() {
     el.symbolGradientToggle.checked = Boolean(layer.silverGlass);
     renderGlyphPicker();
   } else if (layer.type === 'text') {
-    el.textContentInput.value = layer.text || 'A';
+    if (document.activeElement !== el.textContentInput) {
+      el.textContentInput.value = layer.text ?? '';
+    }
     el.textColorInput.value = layer.color || '#ffffff';
     el.textWeightSelect.value = layer.fontWeight || '700';
   }
 
   const scalePct = Math.round((layer.scale ?? 1) * 100);
-  el.layerScaleSlider.value = scalePct;
+  el.layerScaleSlider.value = Math.min(400, Math.max(10, scalePct));
   el.layerScaleVal.textContent = `${scalePct}%`;
 
   const rot = Math.round(layer.rotation ?? 0);
@@ -1749,11 +1971,21 @@ function syncActiveLayerInspector() {
   el.layerShadowVal.textContent = `${shBlur}px`;
 
   el.layerGlassToggle.checked = Boolean(layer.glassEffect);
+
+  const isFolderEngraved = state.shapeMode === 'folder' && state.folder?.badgeStyle === 'engraved';
+  if (el.layerEffectsBox) {
+    el.layerEffectsBox.classList.toggle('controls-disabled', isFolderEngraved);
+  }
+  if (el.layerEffectsNote) {
+    el.layerEffectsNote.classList.toggle('hidden', !isFolderEngraved);
+  }
 }
 
 function syncAllUI() {
   // Shape mode (App Squircle vs Folder)
   const isFolder = state.shapeMode === 'folder';
+  const targetMode = state.hig.canvasTarget || 'squircle';
+
   if (el.iconShapeModeControl) {
     for (const btn of el.iconShapeModeControl.querySelectorAll('.seg-btn')) {
       btn.classList.toggle('active', btn.dataset.shapemode === state.shapeMode);
@@ -1763,7 +1995,11 @@ function syncAllUI() {
     el.folderToolsBox.classList.toggle('hidden', !isFolder);
   }
   if (el.fitFullBleedLabel) {
-    el.fitFullBleedLabel.textContent = isFolder ? 'Fill Folder' : 'Fill Squircle';
+    el.fitFullBleedLabel.textContent = isFolder
+      ? 'Fill Folder'
+      : targetMode === 'fullcanvas'
+        ? 'Fill Canvas'
+        : 'Fill Squircle';
   }
   if (el.folderBadgeStyleControl && state.folder) {
     for (const btn of el.folderBadgeStyleControl.querySelectorAll('.seg-btn')) {
@@ -1774,6 +2010,15 @@ function syncAllUI() {
     el.folderPaperToggle.checked = Boolean(state.folder.showPaper);
   }
 
+  // Stage view-specific controls (zoom & backdrop only apply in Canvas view)
+  const isEditorView = state.stageView === 'editor';
+  if (el.stageZoomControls) {
+    el.stageZoomControls.classList.toggle('hidden', !isEditorView);
+  }
+  if (el.backdropControl) {
+    el.backdropControl.classList.toggle('hidden', !isEditorView);
+  }
+
   // Appearance
   for (const btn of el.appearanceControl.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.appearance === state.appearance);
@@ -1781,13 +2026,13 @@ function syncAllUI() {
   el.tintColorBar.classList.toggle('hidden', state.appearance !== 'tinted');
   el.tintColorInput.value = state.tintColor;
 
-  // Grid & Handles buttons
+  // Grid button
   el.gridToggleBtn.classList.toggle('active', state.showGrid);
-  if (el.handlesToggleBtn) {
-    el.handlesToggleBtn.classList.toggle('active', state.showHandles);
-  }
 
   // Background
+  if (el.bgSectionTitle) {
+    el.bgSectionTitle.textContent = isFolder ? 'Folder Fill' : 'Background Fill';
+  }
   const isSolid = state.background.type === 'solid';
   for (const btn of el.bgTypeControl.querySelectorAll('.seg-btn')) {
     btn.classList.toggle('active', btn.dataset.bgtype === state.background.type);
@@ -1814,16 +2059,29 @@ function syncAllUI() {
   el.bgNoiseSlider.value = Math.round(state.glass.noise * 100);
   el.bgNoiseVal.textContent = `${Math.round(state.glass.noise * 100)}%`;
 
-  // HIG sliders & Target mode
-  const targetMode = state.hig.canvasTarget || 'squircle';
+  // HIG sliders & Target mode (hide squircle-only controls in Folder mode; keep Outer Shadow active!)
+  if (el.higSectionTitle) {
+    el.higSectionTitle.textContent = isFolder ? 'Folder Shadow' : 'Squircle & HIG Target';
+  }
+  if (el.outerShadowLabel) {
+    el.outerShadowLabel.textContent = isFolder ? 'Folder Outer Drop Shadow' : 'Apple HIG Outer Drop Shadow';
+  }
+  if (el.resetHigBtn) {
+    el.resetHigBtn.classList.toggle('hidden', isFolder);
+  }
   if (el.canvasTargetControl) {
+    el.canvasTargetControl.classList.toggle('hidden', isFolder);
     for (const btn of el.canvasTargetControl.querySelectorAll('.seg-btn')) {
       btn.classList.toggle('active', btn.dataset.target === targetMode);
     }
   }
+  if (el.squircleShapeSliders) {
+    el.squircleShapeSliders.classList.toggle('hidden', isFolder);
+  }
   if (el.squircleGeometryControls) {
-    el.squircleGeometryControls.style.opacity = targetMode === 'fullcanvas' ? '0.42' : '1';
-    el.squircleGeometryControls.style.pointerEvents = targetMode === 'fullcanvas' ? 'none' : 'auto';
+    const dimGeometry = !isFolder && targetMode === 'fullcanvas';
+    el.squircleGeometryControls.style.opacity = dimGeometry ? '0.42' : '1';
+    el.squircleGeometryControls.style.pointerEvents = dimGeometry ? 'none' : 'auto';
   }
   if (el.glass27Btn && el.resetGlassBtn) {
     const is27 = state.glass.sheen <= 0.19 && state.glass.rimWidth <= 4.0;
@@ -1873,9 +2131,15 @@ function loadImageFile(file) {
     img.onload = () => {
       const c = document.createElement('canvas');
       const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 512, img.naturalHeight || 512));
-      c.width = Math.max(1, Math.round((img.naturalWidth || 512) * scale));
-      c.height = Math.max(1, Math.round((img.naturalHeight || 512) * scale));
+      const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '');
+      const natW = img.naturalWidth || 512;
+      const natH = img.naturalHeight || 512;
+      const maxNat = Math.max(natW, natH);
+      // Rasterize small vector SVGs at crisp 1024px resolution instead of blurry tiny bitmaps
+      const targetMax = isSvg && maxNat < 1024 ? 1024 : Math.min(maxDim, maxNat);
+      const scale = targetMax / maxNat;
+      c.width = Math.max(1, Math.round(natW * scale));
+      c.height = Math.max(1, Math.round(natH * scale));
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
 
       const assetId = uid('img');
@@ -1899,7 +2163,7 @@ function loadImageFile(file) {
         visible: true,
         assetId,
         x: 0,
-        y: state.shapeMode === 'folder' ? 60 : 0,
+        y: state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0,
         scale: initialScale,
         scaleX: initialScale,
         scaleY: initialScale,
@@ -1977,7 +2241,7 @@ function autoTrimSelectedImage() {
   layer._cachedKey = null;
   layer._cachedCanvas = null;
   layer.x = 0;
-  layer.y = 0;
+  layer.y = state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0;
   pushHistory();
   syncLayersUI();
   renderAll();
@@ -1987,10 +2251,10 @@ function autoTrimSelectedImage() {
 function extractGradientFromSelectedImage() {
   const layer = getSelectedLayer();
   if (!layer || layer.type !== 'image') return;
-  const asset = imageAssetStore.get(layer.assetId);
-  if (!asset) return;
+  const srcCanvas = getProcessedImageCanvas(layer);
+  if (!srcCanvas) return;
 
-  const thumb = downsampleCanvas(asset.canvas, 48);
+  const thumb = downsampleCanvas(srcCanvas, 48);
   const d = thumb.getContext('2d').getImageData(0, 0, 48, 48).data;
   const buckets = new Map();
 
@@ -2080,10 +2344,12 @@ function hitTestLayerHandles(pt, layer, includeHandles = true) {
   if (!layer || !layer.visible) return null;
   const { sw, sh } = getLayerScaledSize(layer);
   const { lx, ly } = pointToLayerLocal(pt, layer);
+  const uiScale = 1 / Math.max(0.5, Math.min(1, stageZoom));
 
   if (includeHandles) {
     // 1. Top rotation handle
-    if (Math.hypot(lx, ly - (-sh / 2 - 36)) < 30) {
+    const rotStem = 36 * uiScale;
+    if (Math.hypot(lx, ly - (-sh / 2 - rotStem)) < 30 * uiScale) {
       return { mode: 'rotate', cursor: 'crosshair' };
     }
 
@@ -2094,8 +2360,8 @@ function hitTestLayerHandles(pt, layer, includeHandles = true) {
       ...handles.filter((h) => h.sx === 0 || h.sy === 0),
     ];
     for (const h of ordered) {
-      if (Math.max(Math.abs(lx - h.x), Math.abs(ly - h.y)) < 26) {
-        return { mode: 'scale', handle: h, cursor: h.cursor };
+      if (Math.max(Math.abs(lx - h.x), Math.abs(ly - h.y)) < 26 * uiScale) {
+        return { mode: 'scale', handle: h, cursor: getRotatedResizeCursor(h.id, layer.rotation) };
       }
     }
   }
@@ -2189,16 +2455,28 @@ el.overlayCanvas.addEventListener('pointerdown', (e) => {
 });
 
 el.overlayCanvas.addEventListener('pointermove', (e) => {
-  const layer = getSelectedLayer();
-  if (!layer || !layer.visible) {
-    el.overlayCanvas.style.cursor = 'default';
-    return;
-  }
   const pt = clientToCanvas1024(e);
+  const layer = getSelectedLayer();
 
   if (!isDragging) {
-    const hit = hitTestLayerHandles(pt, layer, isTransformActive);
+    let hit = layer && layer.visible ? hitTestLayerHandles(pt, layer, isTransformActive) : null;
+    if (!hit) {
+      for (let i = state.layers.length - 1; i >= 0; i--) {
+        const cand = state.layers[i];
+        if (!cand.visible) continue;
+        const candHit = hitTestLayerHandles(pt, cand, false);
+        if (candHit) {
+          hit = candHit;
+          break;
+        }
+      }
+    }
     el.overlayCanvas.style.cursor = hit ? hit.cursor : 'default';
+    return;
+  }
+
+  if (!layer || !layer.visible) {
+    el.overlayCanvas.style.cursor = 'default';
     return;
   }
 
@@ -2206,25 +2484,29 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
     let nx = dragStart.lx + (pt.x - dragStart.px);
     let ny = dragStart.ly + (pt.y - dragStart.py);
     const snapDist = 10;
+    const snapCenterY = state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0;
     activeSnapGuides = { x: false, y: false };
     if (Math.abs(nx) < snapDist) {
       nx = 0;
       activeSnapGuides.x = true;
     }
-    if (Math.abs(ny) < snapDist) {
-      ny = 0;
+    if (Math.abs(ny - snapCenterY) < snapDist) {
+      ny = snapCenterY;
       activeSnapGuides.y = true;
     }
     layer.x = Math.round(nx);
     layer.y = Math.round(ny);
+    layer.fitMode = null;
   } else if (dragMode === 'scale') {
     const {
-      cx0, cy0, baseW, baseH, sw0, sh0, sx, sy,
+      cx0, cy0, baseW, baseH, scaleX0, scaleY0, sw0, sh0, sx, sy,
       fixedWorldX, fixedWorldY, cosR, sinR,
     } = dragStart;
 
     const fromCenter = e.altKey;
     const freeAspect = e.shiftKey || sx === 0 || sy === 0;
+    const minFactor = Math.max(0.08 / scaleX0, 0.08 / scaleY0);
+    const maxFactor = Math.min(4.0 / scaleX0, 4.0 / scaleY0);
 
     if (fromCenter) {
       // Alt/Option held: scale symmetrically around center (cx0, cy0)
@@ -2236,7 +2518,8 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
       let newH = sy !== 0 ? Math.max(24, Math.abs(localY) * 2) : sh0;
 
       if (!freeAspect) {
-        const factor = Math.max(0.08, Math.min(4.0, (newW * sw0 + newH * sh0) / (sw0 * sw0 + sh0 * sh0)));
+        const rawFactor = (newW * sw0 + newH * sh0) / (sw0 * sw0 + sh0 * sh0);
+        const factor = Math.max(minFactor, Math.min(maxFactor, rawFactor));
         newW = sw0 * factor;
         newH = sh0 * factor;
       }
@@ -2256,7 +2539,8 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
       let newH = sy !== 0 ? Math.max(24, sy * spanY) : sh0;
 
       if (!freeAspect) {
-        const factor = Math.max(0.08, Math.min(4.0, (newW * sw0 + newH * sh0) / (sw0 * sw0 + sh0 * sh0)));
+        const rawFactor = (newW * sw0 + newH * sh0) / (sw0 * sw0 + sh0 * sh0);
+        const factor = Math.max(minFactor, Math.min(maxFactor, rawFactor));
         newW = sw0 * factor;
         newH = sh0 * factor;
       }
@@ -2272,6 +2556,7 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
       layer.x = Math.round(newCx - HIG.CANVAS_SIZE / 2);
       layer.y = Math.round(newCy - HIG.CANVAS_SIZE / 2);
     }
+    layer.fitMode = null;
   } else if (dragMode === 'rotate') {
     const curAngle = Math.atan2(pt.y - dragStart.cy0, pt.x - dragStart.cx0);
     let deg = dragStart.rot0 + ((curAngle - dragStart.angle0) * 180) / Math.PI;
@@ -2281,8 +2566,8 @@ el.overlayCanvas.addEventListener('pointermove', (e) => {
       const nearest45 = Math.round(deg / 45) * 45;
       if (Math.abs(deg - nearest45) < 4) deg = nearest45;
     }
-    if (deg > 180) deg -= 360;
-    if (deg < -180) deg += 360;
+    while (deg > 180) deg -= 360;
+    while (deg < -180) deg += 360;
     layer.rotation = Math.round(deg);
   }
 
@@ -2312,6 +2597,7 @@ function setStageZoom(nextZoom) {
   if (el.zoomResetBtn) {
     el.zoomResetBtn.textContent = `${Math.round(stageZoom * 100)}%`;
   }
+  renderOverlay();
 }
 
 el.overlayCanvas.addEventListener(
@@ -2330,10 +2616,15 @@ el.overlayCanvas.addEventListener(
       layer.rotation = Math.max(-180, Math.min(180, Math.round((layer.rotation || 0) + e.deltaY * 0.25)));
     } else {
       const factor = e.deltaY < 0 ? 1.04 : 0.96;
-      const nextS = Math.max(0.1, Math.min(3.5, (layer.scale ?? 1) * factor));
-      layer.scale = nextS;
-      layer.scaleX = Math.max(0.1, Math.min(3.5, (layer.scaleX ?? layer.scale) * factor));
-      layer.scaleY = Math.max(0.1, Math.min(3.5, (layer.scaleY ?? layer.scale) * factor));
+      const prevSX = layer.scaleX ?? layer.scale ?? 1;
+      const prevSY = layer.scaleY ?? layer.scale ?? 1;
+      const minF = Math.max(0.1 / prevSX, 0.1 / prevSY);
+      const maxF = Math.min(4.0 / prevSX, 4.0 / prevSY);
+      const clampedF = Math.max(minF, Math.min(maxF, factor));
+      layer.scaleX = prevSX * clampedF;
+      layer.scaleY = prevSY * clampedF;
+      layer.scale = (layer.scaleX + layer.scaleY) / 2;
+      layer.fitMode = null;
     }
     syncActiveLayerInspector();
     renderAll();
@@ -2370,24 +2661,27 @@ function bindEvents() {
       if (nextMode === state.shapeMode) return;
       state.shapeMode = nextMode;
 
-      // Center active layer vertically on the folder front pocket (y = +60) or app center (y = 0)
-      const activeLayer = getSelectedLayer();
-      if (activeLayer) {
-        if (nextMode === 'folder' && activeLayer.y === 0) {
-          activeLayer.y = 60;
-          if (activeLayer.fitMode !== 'fullBleed' && activeLayer.scale > 0.78) {
-            activeLayer.scale = 0.72;
-            activeLayer.scaleX = 0.72;
-            activeLayer.scaleY = 0.72;
+      // Center layers vertically on the folder front pocket (y = +66) or app center (y = 0)
+      for (const layer of state.layers) {
+        if (nextMode === 'folder' && layer.y === 0) {
+          layer.y = FOLDER_POCKET_CENTER_Y;
+          if (layer.fitMode !== 'fullBleed' && (layer.scale ?? 1) > 0.78) {
+            layer.scale = 0.72;
+            layer.scaleX = 0.72;
+            layer.scaleY = 0.72;
           }
-        } else if (nextMode === 'app' && activeLayer.y === 60) {
-          activeLayer.y = 0;
-          if (activeLayer.scale === 0.72) {
-            activeLayer.scale = 1;
-            activeLayer.scaleX = 1;
-            activeLayer.scaleY = 1;
+        } else if (nextMode === 'app' && layer.y === FOLDER_POCKET_CENTER_Y) {
+          layer.y = 0;
+          if (Math.abs((layer.scale ?? 1) - 0.72) < 0.005) {
+            layer.scale = 1;
+            layer.scaleX = 1;
+            layer.scaleY = 1;
           }
         }
+      }
+
+      const activeLayer = getSelectedLayer();
+      if (activeLayer) {
         // If active layer is a full-color opaque image, use Full Color mode on folder; for symbols/text use Engraved
         if (nextMode === 'folder') {
           if (activeLayer.type === 'image') {
@@ -2456,20 +2750,12 @@ function bindEvents() {
   });
   el.tintColorInput.addEventListener('change', () => pushHistory());
 
-  // Grid, Handles & Help
+  // Grid & Help
   el.gridToggleBtn.addEventListener('click', () => {
     state.showGrid = !state.showGrid;
     syncAllUI();
     renderOverlay();
   });
-
-  if (el.handlesToggleBtn) {
-    el.handlesToggleBtn.addEventListener('click', () => {
-      state.showHandles = !state.showHandles;
-      syncAllUI();
-      renderOverlay();
-    });
-  }
 
   el.helpBtn.addEventListener('click', () => el.helpModal.classList.remove('hidden'));
   el.closeHelpBtn.addEventListener('click', () => el.helpModal.classList.add('hidden'));
@@ -2479,30 +2765,39 @@ function bindEvents() {
 
   // Exports
   el.exportIcnsBtn.addEventListener('click', async () => {
+    const safeName = getSafeFilename(state.iconName);
     showToast('Building macOS .icns bundle…');
     renderIcon(masterExportCtx, HIG.CANVAS_SIZE, { includeGrid: false });
     const blob = await generateICNSBlob(masterExportCanvas);
-    triggerDownload(blob, `${state.iconName || 'AppIcon'}.icns`);
-    showToast(`Downloaded ${state.iconName || 'AppIcon'}.icns`);
+    triggerDownload(blob, `${safeName}.icns`);
+    showToast(`Downloaded ${safeName}.icns`);
   });
 
   el.exportIconsetBtn.addEventListener('click', async () => {
+    const safeName = getSafeFilename(state.iconName);
     showToast('Packing 10-size .iconset.zip…');
     renderIcon(masterExportCtx, HIG.CANVAS_SIZE, { includeGrid: false });
-    const blob = await generateIconsetZipBlob(masterExportCanvas, state.iconName);
-    triggerDownload(blob, `${state.iconName || 'AppIcon'}.iconset.zip`);
-    showToast(`Downloaded ${state.iconName || 'AppIcon'}.iconset.zip`);
+    const blob = await generateIconsetZipBlob(masterExportCanvas, safeName);
+    triggerDownload(blob, `${safeName}.iconset.zip`);
+    showToast(`Downloaded ${safeName}.iconset.zip`);
   });
 
   el.exportPngBtn.addEventListener('click', async () => {
+    const safeName = getSafeFilename(state.iconName);
     renderIcon(masterExportCtx, HIG.CANVAS_SIZE, { includeGrid: false });
     const blob = await generatePNGBlob(masterExportCanvas, 1024);
-    triggerDownload(blob, `${state.iconName || 'AppIcon'}-1024.png`);
+    triggerDownload(blob, `${safeName}-1024.png`);
     showToast('Downloaded 1024×1024 PNG');
   });
 
   // File Drop & Clipboard Paste
   el.dropZone.addEventListener('click', () => el.fileInput.click());
+  el.dropZone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      el.fileInput.click();
+    }
+  });
   el.fileInput.addEventListener('change', (e) => {
     for (const f of e.target.files) loadImageFile(f);
     e.target.value = '';
@@ -2537,14 +2832,28 @@ function bindEvents() {
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+    const target = e.target;
+    const isTextInput =
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable ||
+      (target.tagName === 'INPUT' &&
+        !['range', 'checkbox', 'radio', 'color', 'button', 'submit'].includes(target.type));
+
+    if (e.key === 'Escape' && !el.helpModal.classList.contains('hidden')) {
+      el.helpModal.classList.add('hidden');
+      return;
+    }
+
+    if (isTextInput) return;
+
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       if (e.shiftKey) redo();
       else undo();
       return;
     }
-    if (e.key.toLowerCase() === 'g') {
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'g') {
       state.showGrid = !state.showGrid;
       syncAllUI();
       renderOverlay();
@@ -2561,6 +2870,9 @@ function bindEvents() {
       renderOverlay();
       return;
     }
+    // Don't hijack arrows/backspace while user is adjusting a range slider
+    if (target.tagName === 'INPUT' && target.type === 'range') return;
+
     const layer = getSelectedLayer();
     if (!layer) return;
 
@@ -2571,15 +2883,17 @@ function bindEvents() {
     }
 
     const step = e.shiftKey ? 10 : 1;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); layer.x -= step; renderAll(); pushHistoryDebounced(); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); layer.x += step; renderAll(); pushHistoryDebounced(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); layer.y -= step; renderAll(); pushHistoryDebounced(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); layer.y += step; renderAll(); pushHistoryDebounced(); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); layer.x -= step; layer.isStarter = false; layer.fitMode = null; renderAll(); pushHistoryDebounced(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); layer.x += step; layer.isStarter = false; layer.fitMode = null; renderAll(); pushHistoryDebounced(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); layer.y -= step; layer.isStarter = false; layer.fitMode = null; renderAll(); pushHistoryDebounced(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); layer.y += step; layer.isStarter = false; layer.fitMode = null; renderAll(); pushHistoryDebounced(); }
   });
 
   // Quick Add Symbol / Text
   el.addSymbolBtn.addEventListener('click', () => {
     const g = VECTOR_GLYPHS[Math.floor(Math.random() * VECTOR_GLYPHS.length)];
+    const isFolder = state.shapeMode === 'folder';
+    const initialScale = isFolder ? 0.72 : 1;
     const layer = {
       id: uid('layer'),
       type: 'symbol',
@@ -2589,8 +2903,10 @@ function bindEvents() {
       color: '#ffffff',
       silverGlass: true,
       x: 0,
-      y: 0,
-      scale: 1,
+      y: isFolder ? FOLDER_POCKET_CENTER_Y : 0,
+      scale: initialScale,
+      scaleX: initialScale,
+      scaleY: initialScale,
       rotation: 0,
       flipX: false,
       flipY: false,
@@ -2602,13 +2918,15 @@ function bindEvents() {
     };
     state.layers.push(layer);
     state.selectedLayerId = layer.id;
-    state.showHandles = true;
+    isTransformActive = true;
     pushHistory();
     syncAllUI();
     renderAll();
   });
 
   el.addTextBtn.addEventListener('click', () => {
+    const isFolder = state.shapeMode === 'folder';
+    const initialScale = isFolder ? 0.72 : 1;
     const layer = {
       id: uid('layer'),
       type: 'text',
@@ -2618,8 +2936,10 @@ function bindEvents() {
       color: '#ffffff',
       fontWeight: '700',
       x: 0,
-      y: 0,
-      scale: 1,
+      y: isFolder ? FOLDER_POCKET_CENTER_Y : 0,
+      scale: initialScale,
+      scaleX: initialScale,
+      scaleY: initialScale,
       rotation: 0,
       flipX: false,
       flipY: false,
@@ -2631,7 +2951,7 @@ function bindEvents() {
     };
     state.layers.push(layer);
     state.selectedLayerId = layer.id;
-    state.showHandles = true;
+    isTransformActive = true;
     pushHistory();
     syncAllUI();
     renderAll();
@@ -2642,7 +2962,8 @@ function bindEvents() {
     const layer = getSelectedLayer();
     if (!layer) return;
     layer.x = 0;
-    layer.y = state.shapeMode === 'folder' ? 60 : 0;
+    layer.y = state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0;
+    layer.isStarter = false;
     pushHistory();
     renderAll();
     showToast('Centered layer');
@@ -2653,7 +2974,7 @@ function bindEvents() {
     if (!layer) return;
     const s = state.shapeMode === 'folder' ? 0.72 : 1;
     layer.x = 0;
-    layer.y = state.shapeMode === 'folder' ? 60 : 0;
+    layer.y = state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0;
     layer.scale = s;
     layer.scaleX = s;
     layer.scaleY = s;
@@ -2662,6 +2983,8 @@ function bindEvents() {
     layer.flipY = false;
     layer.opacity = 1;
     layer.cornerRadius = 0;
+    layer.fitMode = 'glyph';
+    layer.isStarter = false;
     isTransformActive = true;
     pushHistory();
     syncActiveLayerInspector();
@@ -2674,11 +2997,12 @@ function bindEvents() {
     const s = state.shapeMode === 'folder' ? 0.72 : 1;
     layer.fitMode = 'glyph';
     layer.x = 0;
-    layer.y = state.shapeMode === 'folder' ? 60 : 0;
+    layer.y = state.shapeMode === 'folder' ? FOLDER_POCKET_CENTER_Y : 0;
     layer.scale = s;
     layer.scaleX = s;
     layer.scaleY = s;
     layer.shadow = { ...layer.shadow, enabled: true };
+    layer.isStarter = false;
     isTransformActive = true;
     pushHistory();
     syncActiveLayerInspector();
@@ -2689,18 +3013,21 @@ function bindEvents() {
     const layer = getSelectedLayer();
     if (!layer) return;
     const { w, h } = getLayerBaseDimensions(layer);
-    const targetW = state.shapeMode === 'folder' ? 940 : HIG.SQUIRCLE_SIZE;
-    const targetH = state.shapeMode === 'folder' ? 619 : HIG.SQUIRCLE_SIZE;
+    const isFolder = state.shapeMode === 'folder';
+    const isFullCanvas = !isFolder && state.hig.canvasTarget === 'fullcanvas';
+    const targetW = isFolder ? 940 : isFullCanvas ? HIG.CANVAS_SIZE : HIG.SQUIRCLE_SIZE;
+    const targetH = isFolder ? 619 : isFullCanvas ? HIG.CANVAS_SIZE : HIG.SQUIRCLE_SIZE;
     const fillScale = Math.max(targetW / w, targetH / h);
     layer.fitMode = 'fullBleed';
     layer.x = 0;
-    layer.y = state.shapeMode === 'folder' ? 66 : 0;
+    layer.y = isFolder ? FOLDER_POCKET_CENTER_Y : 0;
     layer.scale = fillScale;
     layer.scaleX = fillScale;
     layer.scaleY = fillScale;
+    layer.isStarter = false;
     if (layer.type === 'image') {
       layer.shadow = { ...layer.shadow, enabled: false };
-      if (state.shapeMode === 'folder') state.folder.badgeStyle = 'normal';
+      if (isFolder) state.folder.badgeStyle = 'normal';
     }
     isTransformActive = true;
     pushHistory();
@@ -2766,7 +3093,13 @@ function bindEvents() {
     if (!layer) return;
     layer.text = e.target.value;
     layer.name = e.target.value || 'Text';
-    syncLayersUI();
+    const activeItem = el.layersList.querySelector('.layer-item.active');
+    if (activeItem) {
+      const nameEl = activeItem.querySelector('.layer-name');
+      const thumbEl = activeItem.querySelector('.layer-thumb');
+      if (nameEl) nameEl.textContent = layer.name;
+      if (thumbEl) thumbEl.textContent = (layer.text || 'T').slice(0, 2);
+    }
     renderAll();
   });
   el.textContentInput.addEventListener('change', pushHistory);
@@ -2792,10 +3125,15 @@ function bindEvents() {
     const layer = getSelectedLayer();
     if (!layer) return;
     const s = Number(e.target.value) / 100;
+    const prevS = layer.scale || 1;
+    const prevSX = layer.scaleX ?? prevS;
+    const prevSY = layer.scaleY ?? prevS;
+    const ratio = prevS > 0.001 ? s / prevS : 1;
     layer.scale = s;
-    layer.scaleX = s;
-    layer.scaleY = s;
+    layer.scaleX = Math.max(0.08, Math.min(4.0, prevSX * ratio));
+    layer.scaleY = Math.max(0.08, Math.min(4.0, prevSY * ratio));
     layer.isStarter = false;
+    layer.fitMode = null;
     el.layerScaleVal.textContent = `${e.target.value}%`;
     renderAll();
   });
@@ -2854,6 +3192,7 @@ function bindEvents() {
     if (!layer) return;
     layer.shadow = layer.shadow || { enabled: true, blur: 24, opacity: 0.35 };
     layer.shadow.enabled = e.target.checked;
+    layer.isStarter = false;
     pushHistory();
     syncActiveLayerInspector();
     renderAll();
@@ -2863,6 +3202,7 @@ function bindEvents() {
     const layer = getSelectedLayer();
     if (!layer?.shadow) return;
     layer.shadow.blur = Number(e.target.value);
+    layer.isStarter = false;
     el.layerShadowVal.textContent = `${e.target.value}px`;
     renderAll();
   });
@@ -2872,6 +3212,7 @@ function bindEvents() {
     const layer = getSelectedLayer();
     if (!layer) return;
     layer.glassEffect = e.target.checked;
+    layer.isStarter = false;
     pushHistory();
     renderAll();
   });
@@ -2884,7 +3225,10 @@ function bindEvents() {
     for (const b of el.stageViewControl.querySelectorAll('.seg-btn')) {
       b.classList.toggle('active', b === btn);
     }
-    el.editorView.classList.toggle('active', state.stageView === 'editor');
+    const isEditorView = state.stageView === 'editor';
+    if (el.stageZoomControls) el.stageZoomControls.classList.toggle('hidden', !isEditorView);
+    if (el.backdropControl) el.backdropControl.classList.toggle('hidden', !isEditorView);
+    el.editorView.classList.toggle('active', isEditorView);
     el.appsView.classList.toggle('active', state.stageView === 'apps');
     el.sizesView.classList.toggle('active', state.stageView === 'sizes');
     if (state.stageView === 'apps') renderAppsGridPreview();
@@ -2915,9 +3259,12 @@ function bindEvents() {
   });
 
   el.reverseStopsBtn.addEventListener('click', () => {
+    ensureDefaultAppearanceForBgEdit();
     const colors = state.background.stops.map((s) => s.color).reverse();
     state.background.stops.forEach((s, i) => (s.color = colors[i]));
+    state.activePresetId = null;
     pushHistory();
+    renderPresetsGrid();
     renderStopsList();
     renderAll();
   });
@@ -2928,6 +3275,7 @@ function bindEvents() {
     const prevType = state.background.type;
     state.background.type = btn.dataset.bgtype;
     state.activePresetId = null;
+    ensureDefaultAppearanceForBgEdit();
 
     if (state.background.type === 'solid') {
       // Ensure appearance is 'default' and turn off top gradient sheen so solid color is truly solid
@@ -2938,10 +3286,19 @@ function bindEvents() {
       };
       state.glass.sheen = 0;
       state.glass.innerGlow = 0;
-    } else if (prevType === 'solid' && state._savedGlassBeforeSolid) {
-      if (state.glass.sheen === 0 && state.glass.innerGlow === 0) {
-        state.glass.sheen = state._savedGlassBeforeSolid.sheen ?? 0.3;
-        state.glass.innerGlow = state._savedGlassBeforeSolid.innerGlow ?? 0.36;
+    } else {
+      if (state.background.stops.length < 2) {
+        const base = state.background.stops[0]?.color || '#2b7fff';
+        state.background.stops = [
+          { color: base, pos: 0 },
+          { color: '#152c9e', pos: 100 },
+        ];
+      }
+      if (prevType === 'solid' && state._savedGlassBeforeSolid) {
+        if (state.glass.sheen === 0 && state.glass.innerGlow === 0) {
+          state.glass.sheen = state._savedGlassBeforeSolid.sheen ?? 0.3;
+          state.glass.innerGlow = state._savedGlassBeforeSolid.innerGlow ?? 0.36;
+        }
       }
     }
 
@@ -2951,20 +3308,28 @@ function bindEvents() {
   });
 
   el.bgAngleSlider.addEventListener('input', (e) => {
+    ensureDefaultAppearanceForBgEdit();
     state.background.angle = Number(e.target.value);
+    state.activePresetId = null;
     el.bgAngleVal.textContent = `${e.target.value}°`;
     renderAll();
   });
-  el.bgAngleSlider.addEventListener('change', pushHistory);
+  el.bgAngleSlider.addEventListener('change', () => {
+    pushHistory();
+    renderPresetsGrid();
+  });
 
   el.addStopBtn.addEventListener('click', () => {
     if (state.background.stops.length >= 6) {
       showToast('Maximum 6 gradient stops');
       return;
     }
+    ensureDefaultAppearanceForBgEdit();
     const last = state.background.stops[state.background.stops.length - 1];
     state.background.stops.push({ color: last?.color || '#7c3aed', pos: 100 });
+    state.activePresetId = null;
     pushHistory();
+    renderPresetsGrid();
     renderStopsList();
     renderAll();
   });
@@ -3003,40 +3368,72 @@ function bindEvents() {
     });
   }
 
+  const syncGlassProfileButtons = () => {
+    if (el.glass27Btn && el.resetGlassBtn) {
+      const is27 = state.glass.sheen <= 0.19 && state.glass.rimWidth <= 4.0;
+      el.glass27Btn.classList.toggle('active', is27);
+      el.resetGlassBtn.classList.toggle('active', !is27);
+    }
+    syncSolidFlatCheckbox();
+  };
+
   el.rimIntensitySlider.addEventListener('input', (e) => {
     state.glass.rimIntensity = Number(e.target.value) / 100;
+    state.activePresetId = null;
     el.rimIntensityVal.textContent = `${e.target.value}%`;
     renderAll();
   });
-  el.rimIntensitySlider.addEventListener('change', pushHistory);
+  el.rimIntensitySlider.addEventListener('change', () => {
+    pushHistory();
+    renderPresetsGrid();
+  });
 
   el.rimWidthSlider.addEventListener('input', (e) => {
     state.glass.rimWidth = Number(e.target.value);
+    state.activePresetId = null;
     el.rimWidthVal.textContent = `${Number(e.target.value).toFixed(1)}px`;
+    syncGlassProfileButtons();
     renderAll();
   });
-  el.rimWidthSlider.addEventListener('change', pushHistory);
+  el.rimWidthSlider.addEventListener('change', () => {
+    pushHistory();
+    renderPresetsGrid();
+  });
 
   el.glassSheenSlider.addEventListener('input', (e) => {
     state.glass.sheen = Number(e.target.value) / 100;
+    state.activePresetId = null;
     el.glassSheenVal.textContent = `${e.target.value}%`;
+    syncGlassProfileButtons();
     renderAll();
   });
-  el.glassSheenSlider.addEventListener('change', pushHistory);
+  el.glassSheenSlider.addEventListener('change', () => {
+    pushHistory();
+    renderPresetsGrid();
+  });
 
   el.innerGlowSlider.addEventListener('input', (e) => {
     state.glass.innerGlow = Number(e.target.value) / 100;
+    state.activePresetId = null;
     el.innerGlowVal.textContent = `${e.target.value}%`;
+    syncGlassProfileButtons();
     renderAll();
   });
-  el.innerGlowSlider.addEventListener('change', pushHistory);
+  el.innerGlowSlider.addEventListener('change', () => {
+    pushHistory();
+    renderPresetsGrid();
+  });
 
   el.bgNoiseSlider.addEventListener('input', (e) => {
     state.glass.noise = Number(e.target.value) / 100;
+    state.activePresetId = null;
     el.bgNoiseVal.textContent = `${e.target.value}%`;
     renderAll();
   });
-  el.bgNoiseSlider.addEventListener('change', pushHistory);
+  el.bgNoiseSlider.addEventListener('change', () => {
+    pushHistory();
+    renderPresetsGrid();
+  });
 
   el.resetHigBtn.addEventListener('click', () => {
     state.hig = {
