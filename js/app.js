@@ -5,15 +5,15 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=12';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=12';
+} from './squircle.js?v=13';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=13';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=12';
+} from './exporters.js?v=13';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -294,6 +294,7 @@ const el = {
   appsView: document.getElementById('appsView'),
   sizesView: document.getElementById('sizesView'),
   appsGridContainer: document.getElementById('appsGridContainer'),
+  appsSearchInput: document.getElementById('appsSearchInput'),
   sizesPreviewGrid: document.getElementById('sizesPreviewGrid'),
   finderAppTitle: document.getElementById('finderAppTitle'),
   finderAppName: document.getElementById('finderAppName'),
@@ -1398,10 +1399,10 @@ function renderAll() {
   // 3. Overlay (HIG grid + selection handles)
   renderOverlay();
 
-  // 4. Brand badge & live Dock icon (downsampled cleanly)
-  const dockScaled = downsampleCanvas(masterExportCanvas, 128);
+  // 4. Brand badge & live Dock icon (downsampled cleanly to 160x160 matching real macOS 27 icons)
+  const dockScaled = downsampleCanvas(masterExportCanvas, 160);
   const dctx = el.dockUserCanvas.getContext('2d');
-  dctx.clearRect(0, 0, 128, 128);
+  dctx.clearRect(0, 0, 160, 160);
   dctx.drawImage(dockScaled, 0, 0);
 
   const bctx = el.brandMiniCanvas.getContext('2d');
@@ -1413,52 +1414,107 @@ function renderAll() {
   if (state.stageView === 'sizes') renderSizesPreview();
 }
 
+const REAL_MACOS_APPS = [
+  { name: 'Finder', icon: 'icons/finder.png' },
+  { name: 'Safari', icon: 'icons/safari.png' },
+  { name: 'Mail', icon: 'icons/mail.png' },
+  { name: 'Messages', icon: 'icons/messages.png' },
+  { name: 'Maps', icon: 'icons/maps.png' },
+  { name: 'Photos', icon: 'icons/photos.png' },
+  { name: 'Notes', icon: 'icons/notes.png' },
+  { name: 'Calendar', icon: 'icons/calendar.png' },
+  { name: 'Reminders', icon: 'icons/reminders.png' },
+  { name: 'Weather', icon: 'icons/weather.png' },
+  { isUser: true },
+  { name: 'Podcasts', icon: 'icons/podcasts.png' },
+  { name: 'Books', icon: 'icons/books.png' },
+  { name: 'Journal', icon: 'icons/journal.png' },
+  { name: 'FaceTime', icon: 'icons/facetime.png' },
+  { name: 'TV', icon: 'icons/tv.png' },
+  { name: 'Preview', icon: 'icons/preview.png' },
+  { name: 'TextEdit', icon: 'icons/textedit.png' },
+  { name: 'Terminal', icon: 'icons/terminal.png' },
+  { name: 'App Store', icon: 'icons/appstore.png' },
+  { name: 'System Settings', icon: 'icons/settings.png' },
+];
+
+const REAL_MACOS_FOLDERS = [
+  { name: 'Applications', icon: 'icons/folder-blue.png' },
+  { name: 'Desktop', icon: 'icons/folder-blue.png' },
+  { name: 'Documents', icon: 'icons/folder-blue.png' },
+  { name: 'Downloads', icon: 'icons/folder-blue.png' },
+  { name: 'Developer', icon: 'icons/folder-blue.png' },
+  { name: 'Projects', icon: 'icons/folder-blue.png' },
+  { name: 'Design', icon: 'icons/folder-blue.png' },
+  { name: 'Movies', icon: 'icons/folder-blue.png' },
+  { name: 'Music', icon: 'icons/folder-blue.png' },
+  { name: 'Pictures', icon: 'icons/folder-blue.png' },
+  { isUser: true },
+  { name: 'Archive', icon: 'icons/folder-blue.png' },
+  { name: 'Public', icon: 'icons/folder-blue.png' },
+  { name: 'Shared', icon: 'icons/folder-blue.png' },
+  { name: 'Finder', icon: 'icons/finder.png' },
+  { name: 'Safari', icon: 'icons/safari.png' },
+  { name: 'Notes', icon: 'icons/notes.png' },
+  { name: 'Preview', icon: 'icons/preview.png' },
+  { name: 'Terminal', icon: 'icons/terminal.png' },
+  { name: 'Photos', icon: 'icons/photos.png' },
+  { name: 'System Settings', icon: 'icons/settings.png' },
+];
+
+let lastAppsGridKey = '';
+let appsGridUserCanvas = null;
+
 function renderAppsGridPreview() {
   const container = el.appsGridContainer;
-  container.innerHTML = '';
+  const userName = state.iconName || 'AppIcon';
+  const query = (el.appsSearchInput?.value || '').trim().toLowerCase();
+  const isFolder = state.shapeMode === 'folder';
 
-  const sampleApps = [
-    { name: 'Notes', bg: 'linear-gradient(180deg, #ffe249 0%, #f59e0b 26%, #ffffff 26%)', glyph: '📝' },
-    { name: 'Safari', bg: 'linear-gradient(180deg, #3ac3ff, #106bff)', glyph: '🧭' },
-    { name: 'Mail', bg: 'linear-gradient(180deg, #39b6ff, #1472ff)', glyph: '✉️' },
-    { name: 'Photos', bg: 'linear-gradient(135deg, #ffffff, #e2e8f0)', glyph: '🌸' },
-    { name: state.iconName || 'AppIcon', isUser: true },
-    { name: 'Podcasts', bg: 'linear-gradient(180deg, #d878ff, #7a25d6)', glyph: '🎙️' },
-    { name: 'Books', bg: 'linear-gradient(180deg, #ffae2b, #ff5d14)', glyph: '📖' },
-    { name: 'Music', bg: 'linear-gradient(180deg, #ff5d78, #c40f2a)', glyph: '♫' },
-    { name: 'Journal', bg: 'linear-gradient(180deg, #3b4a9f, #14152e)', glyph: '🦋' },
-    { name: 'Reminders', bg: 'linear-gradient(180deg, #ffffff, #e8eef6)', glyph: '☑️' },
-  ];
+  if (el.appsSearchInput) {
+    el.appsSearchInput.placeholder = isFolder ? 'Finder & Folders' : 'Apps';
+  }
 
-  for (const app of sampleApps) {
-    const cell = document.createElement('div');
-    cell.className = `grid-app-cell ${app.isUser ? 'user-cell' : ''}`;
-    if (app.isUser) {
-      const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
-      c.style.width = '76px';
-      c.style.height = '76px';
-      c.getContext('2d').drawImage(downsampleCanvas(masterExportCanvas, 128), 0, 0);
-      cell.appendChild(c);
-    } else {
-      const box = document.createElement('div');
-      box.style.width = '64px';
-      box.style.height = '64px';
-      box.style.margin = '6px';
-      box.style.borderRadius = '15px';
-      box.style.background = app.bg;
-      box.style.display = 'grid';
-      box.style.placeItems = 'center';
-      box.style.fontSize = '28px';
-      box.style.boxShadow = '0 6px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.45)';
-      box.textContent = app.glyph;
-      cell.appendChild(box);
+  const key = `${isFolder ? 'folder' : 'app'}|${userName}|${query}`;
+  if (key !== lastAppsGridKey || !appsGridUserCanvas || !container.contains(appsGridUserCanvas)) {
+    lastAppsGridKey = key;
+    appsGridUserCanvas = null;
+    container.innerHTML = '';
+
+    const sourceList = isFolder ? REAL_MACOS_FOLDERS : REAL_MACOS_APPS;
+    const filtered = sourceList.filter((item) => {
+      if (!query) return true;
+      const itemName = item.isUser ? userName : item.name;
+      return itemName.toLowerCase().includes(query);
+    });
+
+    for (const item of filtered) {
+      const cell = document.createElement('div');
+      cell.className = `grid-app-cell ${item.isUser ? 'user-cell' : ''}`;
+      if (item.isUser) {
+        const c = document.createElement('canvas');
+        c.width = 160;
+        c.height = 160;
+        appsGridUserCanvas = c;
+        cell.appendChild(c);
+      } else {
+        const img = document.createElement('img');
+        img.src = item.icon;
+        img.alt = item.name;
+        img.draggable = false;
+        cell.appendChild(img);
+      }
+      const label = document.createElement('span');
+      label.textContent = item.isUser ? userName : item.name;
+      cell.appendChild(label);
+      container.appendChild(cell);
     }
-    const label = document.createElement('span');
-    label.textContent = app.name;
-    cell.appendChild(label);
-    container.appendChild(cell);
+  }
+
+  if (appsGridUserCanvas) {
+    const ctx = appsGridUserCanvas.getContext('2d');
+    ctx.clearRect(0, 0, 160, 160);
+    ctx.drawImage(downsampleCanvas(masterExportCanvas, 160), 0, 0);
   }
 }
 
@@ -2644,6 +2700,12 @@ function bindEvents() {
     if (state.stageView === 'apps') renderAppsGridPreview();
     if (state.stageView === 'sizes') renderSizesPreview();
   });
+
+  if (el.appsSearchInput) {
+    el.appsSearchInput.addEventListener('input', () => {
+      if (state.stageView === 'apps') renderAppsGridPreview();
+    });
+  }
 
   el.undoBtn.addEventListener('click', undo);
   el.redoBtn.addEventListener('click', redo);

@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Icon Studio — macOS 26 &amp; 27 Liquid Glass Icon Maker</title>
   <meta name="description" content="Create modern macOS 26 (Tahoe) and macOS 27 (Golden Gate) Liquid Glass app and folder icons following Apple HIG. Drop images, adjust gradients and specular glass, preview in Dock, and export .icns, .iconset.zip, and PNG." />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <!-- Ambient Tahoe desktop wallpaper backdrop -->
@@ -343,12 +343,17 @@
           <div id="canvasHint" class="canvas-hint">Drag corners anywhere in stage to resize · Click outside image to hide box</div>
         </div>
 
-        <!-- View 2: macOS 26 Apps Grid Preview -->
+        <!-- View 2: Authentic macOS 27 Apps Launcher Window Preview -->
         <div id="appsView" class="stage-view">
-          <div class="apps-grid-card glass-panel">
-            <div class="apps-grid-header">
-              <span>macOS 26 Apps Grid Preview</span>
-              <span class="muted">Compare squircle geometry, shadow &amp; Liquid Glass contrast</span>
+          <div class="apps-window">
+            <div class="apps-searchbar">
+              <div class="apps-search-leading" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 4.5L5.2 18.5M12 4.5l6.8 14M6.8 15.2h10.4"/>
+                </svg>
+              </div>
+              <input id="appsSearchInput" class="apps-search-input" type="text" placeholder="Apps" autocomplete="off" spellcheck="false" />
+              <span class="apps-search-more" aria-hidden="true">•••</span>
             </div>
             <div id="appsGridContainer" class="apps-grid"></div>
           </div>
@@ -377,19 +382,24 @@
           </div>
         </div>
 
-        <!-- Live macOS 26 Liquid Glass Dock Preview -->
+        <!-- Live macOS 27 Liquid Glass Dock Preview (1:1 real macOS 27 icons & proportions) -->
         <div class="dock-wrapper">
           <div class="dock-bar" id="liveDock">
-            <div class="dock-item" data-label="Finder"><div class="dock-svg finder-icon"></div></div>
-            <div class="dock-item" data-label="Safari"><div class="dock-svg safari-icon"></div></div>
-            <div class="dock-item" data-label="Messages"><div class="dock-svg messages-icon"></div></div>
-            <div class="dock-item dock-item-user" data-label="AppIcon">
-              <canvas id="dockUserCanvas" width="128" height="128"></canvas>
+            <div class="dock-item running" data-label="Finder"><img src="icons/finder.png" alt="Finder" draggable="false" /></div>
+            <div class="dock-item" data-label="Apps"><img src="icons/apps.png" alt="Apps" draggable="false" /></div>
+            <div class="dock-item running" data-label="Safari"><img src="icons/safari.png" alt="Safari" draggable="false" /></div>
+            <div class="dock-item" data-label="Messages"><img src="icons/messages.png" alt="Messages" draggable="false" /></div>
+            <div class="dock-item" data-label="Mail"><img src="icons/mail.png" alt="Mail" draggable="false" /></div>
+            <div class="dock-item dock-item-user running" data-label="AppIcon">
+              <canvas id="dockUserCanvas" width="160" height="160"></canvas>
             </div>
-            <div class="dock-item" data-label="Mail"><div class="dock-svg mail-icon"></div></div>
-            <div class="dock-item" data-label="Music"><div class="dock-svg music-icon"></div></div>
+            <div class="dock-item" data-label="Notes"><img src="icons/notes.png" alt="Notes" draggable="false" /></div>
+            <div class="dock-item" data-label="Photos"><img src="icons/photos.png" alt="Photos" draggable="false" /></div>
+            <div class="dock-item" data-label="Terminal"><img src="icons/terminal.png" alt="Terminal" draggable="false" /></div>
+            <div class="dock-item" data-label="System Settings"><img src="icons/settings.png" alt="System Settings" draggable="false" /></div>
             <div class="dock-sep"></div>
-            <div class="dock-item" data-label="Settings"><div class="dock-svg settings-icon"></div></div>
+            <div class="dock-item" data-label="Downloads"><img src="icons/folder-blue.png" alt="Downloads" draggable="false" /></div>
+            <div class="dock-item" data-label="Trash"><img src="icons/trash.png" alt="Trash" draggable="false" /></div>
           </div>
         </div>
       </section>
@@ -563,6 +573,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script type="module" src="js/app.js?v=12"></script>
+  <script type="module" src="js/app.js?v=13"></script>
 </body>
 </html>

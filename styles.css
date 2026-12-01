@@ -841,8 +841,112 @@ input[type="color"] {
   white-space: nowrap;
 }
 
-/* Apps Grid Preview */
-.apps-grid-card, .sizes-card {
+/* Authentic macOS 27 Apps Launcher Window Preview */
+.apps-window {
+  width: min(95%, 680px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px;
+  background: rgba(26, 29, 39, 0.66);
+  backdrop-filter: blur(44px) saturate(185%);
+  -webkit-backdrop-filter: blur(44px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 28px 72px rgba(0, 0, 0, 0.58);
+  overflow: hidden;
+}
+
+.apps-searchbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.03);
+  flex-shrink: 0;
+}
+
+.apps-search-leading {
+  color: rgba(255, 255, 255, 0.68);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.apps-search-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: rgba(255, 255, 255, 0.94);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+}
+.apps-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.apps-search-more {
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 11px;
+  letter-spacing: 2px;
+  flex-shrink: 0;
+}
+
+.apps-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 14px 4px;
+  padding: 18px 20px 22px;
+  overflow-y: auto;
+}
+.apps-grid::-webkit-scrollbar { width: 5px; }
+.apps-grid::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 99px;
+}
+
+.grid-app-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.grid-app-cell img,
+.grid-app-cell canvas {
+  display: block;
+  width: clamp(60px, 5.2vw, 76px);
+  height: clamp(60px, 5.2vw, 76px);
+  object-fit: contain;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.grid-app-cell:hover img,
+.grid-app-cell:hover canvas {
+  transform: scale(1.06);
+}
+.grid-app-cell span {
+  font-size: 11px;
+  font-weight: 460;
+  color: rgba(255, 255, 255, 0.9);
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+.grid-app-cell.user-cell span {
+  color: #8fd0ff;
+  font-weight: 600;
+}
+
+.sizes-card {
   width: min(94%, 640px);
   max-height: 100%;
   overflow-y: auto;
@@ -852,41 +956,7 @@ input[type="color"] {
   flex-direction: column;
   gap: 14px;
 }
-.apps-grid-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  font-size: 13px;
-  font-weight: 600;
-}
 .muted { color: var(--text-muted); font-size: 11px; font-weight: 400; }
-
-.apps-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 16px 12px;
-  padding: 10px;
-  background: rgba(14, 15, 20, 0.72);
-  border-radius: 16px;
-}
-.grid-app-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-.grid-app-cell span {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.85);
-  max-width: 90px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.grid-app-cell.user-cell span {
-  color: #7cc4ff;
-  font-weight: 600;
-}
 
 /* Sizes & Finder Preview */
 .sizes-grid {
@@ -937,9 +1007,9 @@ input[type="color"] {
   gap: 14px;
 }
 .finder-icon-target {
-  width: 64px;
-  height: 64px;
-  border-radius: 14px;
+  width: 68px;
+  height: 68px;
+  display: block;
 }
 .finder-meta {
   display: flex;
@@ -948,7 +1018,7 @@ input[type="color"] {
   font-size: 12px;
 }
 
-/* Live macOS 26 Liquid Glass Dock */
+/* Live macOS 27 Liquid Glass Dock (authentic native proportions) */
 .dock-wrapper {
   width: 100%;
   display: flex;
@@ -958,27 +1028,45 @@ input[type="color"] {
 .dock-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 14px;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(26px) saturate(180%);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  gap: 2px;
+  padding: 4px 7px 6px;
+  border-radius: 19px;
+  max-width: 100%;
+  background: rgba(36, 40, 52, 0.46);
+  backdrop-filter: blur(36px) saturate(190%);
+  -webkit-backdrop-filter: blur(36px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 18px 40px rgba(0, 0, 0, 0.45);
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -0.5px 0 rgba(255, 255, 255, 0.12),
+    0 16px 38px rgba(0, 0, 0, 0.48);
 }
 
 .dock-item {
+  --dock-icon-size: clamp(40px, 3.5vw, 52px);
   position: relative;
-  width: 48px;
-  height: 48px;
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  width: var(--dock-icon-size);
+  height: var(--dock-icon-size);
+  flex-shrink: 0;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center bottom;
   cursor: pointer;
 }
 .dock-item:hover {
-  transform: translateY(-8px) scale(1.22);
+  transform: translateY(-7px) scale(1.24);
+  z-index: 2;
+}
+.dock-item.running::before {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  pointer-events: none;
 }
 .dock-item::after {
   content: attr(data-label);
@@ -986,109 +1074,40 @@ input[type="color"] {
   bottom: calc(100% + 10px);
   left: 50%;
   transform: translateX(-50%) scale(0.92);
-  padding: 3px 9px;
-  border-radius: 7px;
-  background: rgba(20, 22, 30, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #fff;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(34, 38, 48, 0.84);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  color: rgba(255, 255, 255, 0.94);
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: 0.14s ease;
+  transition: opacity 0.12s ease, transform 0.12s ease;
 }
 .dock-item:hover::after {
   opacity: 1;
   transform: translateX(-50%) scale(1);
 }
 
-.dock-item canvas, .dock-svg {
-  width: 48px;
-  height: 48px;
+.dock-item img,
+.dock-item canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
+
 .dock-sep {
   width: 1px;
   height: 34px;
   background: rgba(255, 255, 255, 0.24);
-  margin: 0 2px;
-}
-
-/* Native-style Neighbor Dock Icons */
-.dock-svg {
-  border-radius: 11px;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  position: relative;
-  overflow: hidden;
-}
-.finder-icon {
-  background: linear-gradient(90deg, #52b7ff 0%, #3a96ff 50%, #edf4ff 50%, #dbe8ff 100%);
-}
-.finder-icon::before {
-  content: '';
-  position: absolute;
-  inset: 14px 12px;
-  border-bottom: 2.5px solid #1b3860;
-  border-radius: 50%;
-}
-.safari-icon {
-  background: linear-gradient(180deg, #3ac3ff 0%, #106bff 100%);
-  display: grid;
-  place-items: center;
-}
-.safari-icon::before {
-  content: '';
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255,255,255,0.22), rgba(255,255,255,0.08));
-  border: 1.5px solid rgba(255,255,255,0.8);
-}
-.messages-icon {
-  background: linear-gradient(180deg, #62ff7f 0%, #15c93d 100%);
-  display: grid;
-  place-items: center;
-}
-.messages-icon::before {
-  content: '';
-  width: 26px;
-  height: 21px;
-  background: #fff;
-  border-radius: 50%;
-}
-.mail-icon {
-  background: linear-gradient(180deg, #3fb8ff 0%, #1574ff 100%);
-  display: grid;
-  place-items: center;
-}
-.mail-icon::before {
-  content: '';
-  width: 28px;
-  height: 19px;
-  border-radius: 3px;
-  background: #fff;
-}
-.music-icon {
-  background: linear-gradient(180deg, #ff5d78 0%, #f0183c 100%);
-  display: grid;
-  place-items: center;
-}
-.music-icon::before {
-  content: '♫';
-  color: #fff;
-  font-size: 24px;
-  line-height: 1;
-}
-.settings-icon {
-  background: linear-gradient(180deg, #98a2b3 0%, #4b5563 100%);
-  display: grid;
-  place-items: center;
-}
-.settings-icon::before {
-  content: '⚙';
-  color: #f3f4f6;
-  font-size: 26px;
-  line-height: 1;
+  margin: 0 5px;
+  flex-shrink: 0;
 }
 
 /* Right Sidebar: Presets & Gradient Stops */
