@@ -6,16 +6,16 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=18';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=18';
+} from './squircle.js?v=19';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=19';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=18';
-import { decodeAnyImageToCanvas } from './image-loader.js?v=18';
+} from './exporters.js?v=19';
+import { decodeAnyImageToCanvas } from './image-loader.js?v=19';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -1593,7 +1593,6 @@ function ensureDefaultAppearanceForBgEdit() {
       btn.classList.toggle('active', btn.dataset.appearance === 'default');
     }
     el.tintColorBar.classList.add('hidden');
-    showToast('Switched appearance to Default to show custom fill');
   }
 }
 
@@ -1633,7 +1632,6 @@ function renderPresetsGrid() {
       pushHistory();
       syncAllUI();
       renderAll();
-      showToast(`Applied "${preset.name}"`);
     });
     el.presetsGrid.appendChild(btn);
   }
@@ -1891,7 +1889,6 @@ function duplicateLayer(layer) {
   pushHistory();
   syncAllUI();
   renderAll();
-  showToast(`Duplicated "${layer.name}"`);
 }
 
 function syncLayersUI() {
@@ -2445,7 +2442,6 @@ function autoTrimSelectedImage() {
   pushHistory();
   syncLayersUI();
   renderAll();
-  showToast('Trimmed transparent padding & centered');
 }
 
 function extractGradientFromSelectedImage() {
@@ -2506,7 +2502,6 @@ function extractGradientFromSelectedImage() {
   pushHistory();
   syncAllUI();
   renderAll();
-  showToast('Matched background gradient to artwork');
 }
 
 // ==========================================
@@ -2913,11 +2908,6 @@ function bindEvents() {
       pushHistory();
       syncAllUI();
       renderAll();
-      showToast(
-        nextMode === 'folder'
-          ? 'Switched to macOS 27 Liquid Glass Folder mode'
-          : 'Switched to macOS App Squircle mode'
-      );
     });
   }
 
@@ -2980,20 +2970,16 @@ function bindEvents() {
   // Exports
   el.exportIcnsBtn.addEventListener('click', async () => {
     const safeName = getSafeFilename(state.iconName);
-    showToast('Building macOS .icns bundle…');
     renderIcon(masterExportCtx, HIG.CANVAS_SIZE, { includeGrid: false });
     const blob = await generateICNSBlob(masterExportCanvas);
     triggerDownload(blob, `${safeName}.icns`);
-    showToast(`Downloaded ${safeName}.icns`);
   });
 
   el.exportIconsetBtn.addEventListener('click', async () => {
     const safeName = getSafeFilename(state.iconName);
-    showToast('Packing 10-size .iconset.zip…');
     renderIcon(masterExportCtx, HIG.CANVAS_SIZE, { includeGrid: false });
     const blob = await generateIconsetZipBlob(masterExportCanvas, safeName);
     triggerDownload(blob, `${safeName}.iconset.zip`);
-    showToast(`Downloaded ${safeName}.iconset.zip`);
   });
 
   el.exportPngBtn.addEventListener('click', async () => {
@@ -3001,7 +2987,6 @@ function bindEvents() {
     renderIcon(masterExportCtx, HIG.CANVAS_SIZE, { includeGrid: false });
     const blob = await generatePNGBlob(masterExportCanvas, 1024);
     triggerDownload(blob, `${safeName}-1024.png`);
-    showToast('Downloaded 1024×1024 PNG');
   });
 
   // File Drop & Clipboard Paste
@@ -3231,7 +3216,6 @@ function bindEvents() {
     layer.isStarter = false;
     pushHistory();
     renderAll();
-    showToast('Centered layer');
   });
 
   el.resetLayerBtn.addEventListener('click', () => {
@@ -3521,7 +3505,6 @@ function bindEvents() {
     pushHistory();
     syncAllUI();
     renderAll();
-    showToast(`Preset: ${p.name}`);
   });
 
   el.reverseStopsBtn.addEventListener('click', () => {
@@ -3606,7 +3589,6 @@ function bindEvents() {
       pushHistory();
       syncAllUI();
       renderAll();
-      showToast('Applied macOS 27 Golden Gate crisp Liquid Glass profile');
     });
   }
 
@@ -3615,7 +3597,6 @@ function bindEvents() {
     pushHistory();
     syncAllUI();
     renderAll();
-    showToast('Applied macOS 26 Tahoe classic Liquid Glass profile');
   });
 
   if (el.canvasTargetControl) {
@@ -3626,11 +3607,6 @@ function bindEvents() {
       pushHistory();
       syncAllUI();
       renderAll();
-      showToast(
-        state.hig.canvasTarget === 'fullcanvas'
-          ? 'Xcode 27 Full-Bleed mode (unmasked 1024×1024 for Icon Composer)'
-          : 'Finder Squircle mode (824×824 squircle + 100px shadow margin)'
-      );
     });
   }
 
@@ -3711,7 +3687,6 @@ function bindEvents() {
     pushHistory();
     syncAllUI();
     renderAll();
-    showToast('Restored Apple HIG 824×824 (R185.4) spec');
   });
 
   el.cornerRadiusSlider.addEventListener('input', (e) => {
