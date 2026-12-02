@@ -6,16 +6,16 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=19';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=19';
+} from './squircle.js?v=20';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=20';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=19';
-import { decodeAnyImageToCanvas } from './image-loader.js?v=19';
+} from './exporters.js?v=20';
+import { decodeAnyImageToCanvas } from './image-loader.js?v=20';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -1623,6 +1623,7 @@ function renderPresetsGrid() {
 
     btn.addEventListener('click', () => {
       state.activePresetId = preset.id;
+      state._autoSwitchedFolderPreset = false;
       state.appearance = preset.appearance || 'default';
       state.background = deepClone(preset.background);
       state.glass = {
@@ -2895,14 +2896,26 @@ function bindEvents() {
         }
       }
 
-      // If still on initial Golden Gate preset, switch to iconic macOS Folder Sky Blue when entering Folder mode
+      // Switch symmetrically between default Golden Gate (App) and macOS Folder Blue (Folder)
+      // only if the user hasn't customized the preset or fill.
       if (nextMode === 'folder' && state.activePresetId === 'golden-gate-27') {
         const folderBlue = GRADIENT_PRESETS.find((p) => p.id === 'folder-sky-27');
         if (folderBlue) {
           state.activePresetId = folderBlue.id;
+          state._autoSwitchedFolderPreset = true;
           state.background = deepClone(folderBlue.background);
           state.glass = { ...state.glass, ...deepClone(folderBlue.glass) };
         }
+      } else if (nextMode === 'app' && state._autoSwitchedFolderPreset && state.activePresetId === 'folder-sky-27') {
+        const goldenGate = GRADIENT_PRESETS.find((p) => p.id === 'golden-gate-27');
+        if (goldenGate) {
+          state.activePresetId = goldenGate.id;
+          state._autoSwitchedFolderPreset = false;
+          state.background = deepClone(goldenGate.background);
+          state.glass = { ...state.glass, ...deepClone(goldenGate.glass) };
+        }
+      } else {
+        state._autoSwitchedFolderPreset = false;
       }
 
       pushHistory();
@@ -3499,6 +3512,7 @@ function bindEvents() {
   el.randomPresetBtn.addEventListener('click', () => {
     const p = GRADIENT_PRESETS[Math.floor(Math.random() * GRADIENT_PRESETS.length)];
     state.activePresetId = p.id;
+    state._autoSwitchedFolderPreset = false;
     state.appearance = p.appearance || 'default';
     state.background = deepClone(p.background);
     state.glass = { ...state.glass, ...deepClone(p.glass) };
