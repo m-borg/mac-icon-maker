@@ -3,7 +3,7 @@
 Browser tool for creating modern macOS 26/27 app and folder icons.
 
 <h3 align="center">
-  <a href="https://m-borg.github.io/mac-icon-maker/">m-borg.github.io/mac-icon-maker</a>
+  <a href="https://m-borg.github.io/mac-icon-maker/" target="_blank" rel="noopener noreferrer">m-borg.github.io/mac-icon-maker</a>
 </h3>
 
 <p align="center">
