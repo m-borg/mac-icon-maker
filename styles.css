@@ -788,6 +788,11 @@ input[type="color"] {
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
   pointer-events: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.canvas-frame.drag-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(59, 158, 255, 0.55), 0 28px 70px rgba(0, 0, 0, 0.55);
 }
 
 .canvas-frame.backdrop-tahoe {
@@ -822,23 +827,6 @@ input[type="color"] {
   height: 100%;
   z-index: 5;
   cursor: default;
-}
-
-.canvas-hint {
-  position: absolute;
-  bottom: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 6;
-  padding: 4px 12px;
-  border-radius: 99px;
-  background: rgba(12, 14, 20, 0.72);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 10.5px;
-  color: var(--text-secondary);
-  pointer-events: none;
-  white-space: nowrap;
 }
 
 /* Authentic macOS 27 Apps Launcher Window Preview */
@@ -1225,39 +1213,6 @@ input[type="color"] {
 .solid-swatch-btn.active {
   border-color: #fff;
   box-shadow: 0 0 0 2px var(--accent);
-}
-
-/* Drop Overlay */
-.drop-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  background: rgba(10, 14, 24, 0.72);
-  backdrop-filter: blur(18px);
-  display: grid;
-  place-items: center;
-}
-.drop-overlay-card {
-  padding: 40px 56px;
-  border-radius: 28px;
-  border: 2px dashed rgba(96, 185, 255, 0.75);
-  background: rgba(25, 34, 54, 0.78);
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
-}
-.drop-overlay-squircle {
-  width: 84px;
-  height: 84px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(67, 163, 255, 0.3), rgba(23, 120, 242, 0.2));
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  display: grid;
-  place-items: center;
-  color: #7cc4ff;
 }
 
 /* Modal */

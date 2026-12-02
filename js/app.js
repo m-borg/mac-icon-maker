@@ -6,16 +6,16 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=17';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=17';
+} from './squircle.js?v=18';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=18';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=17';
-import { decodeAnyImageToCanvas } from './image-loader.js?v=17';
+} from './exporters.js?v=18';
+import { decodeAnyImageToCanvas } from './image-loader.js?v=18';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -249,7 +249,6 @@ const el = {
   exportPngBtn: document.getElementById('exportPngBtn'),
   dropZone: document.getElementById('dropZone'),
   fileInput: document.getElementById('fileInput'),
-  globalDropOverlay: document.getElementById('globalDropOverlay'),
   addSymbolBtn: document.getElementById('addSymbolBtn'),
   addTextBtn: document.getElementById('addTextBtn'),
   layersList: document.getElementById('layersList'),
@@ -1213,7 +1212,7 @@ function renderLiquidGlassOverlays(ctx, x, y, w, h, radius, smoothing) {
 
 // Snap state for visual alignment guides
 let activeSnapGuides = { x: false, y: false };
-let isTransformActive = true;
+let isTransformActive = false;
 
 function getPhotoshopHandles(sw, sh) {
   return [
@@ -2292,14 +2291,14 @@ async function loadImageFile(file, fallbackName = 'Dropped Image') {
 
   let decoded;
   try {
-    decoded = await decodeAnyImageToCanvas(file, (statusMsg) => showToast(statusMsg));
+    decoded = await decodeAnyImageToCanvas(file);
   } catch (err) {
     console.warn('Image load failed:', err);
     showToast(`Could not open "${file.name || fallbackName}": ${err?.message || 'Unsupported format'}`);
     return;
   }
 
-  const { canvas: c, convertedFrom } = decoded;
+  const { canvas: c } = decoded;
   const assetId = uid('img');
   const thumbC = downsampleCanvas(c, 64);
   imageAssetStore.set(assetId, { canvas: c, thumbUrl: thumbC.toDataURL('image/png') });
@@ -2374,13 +2373,6 @@ async function loadImageFile(file, fallbackName = 'Dropped Image') {
   pushHistory();
   syncAllUI();
   renderAll();
-
-  const convNote = convertedFrom ? ` (converted from ${convertedFrom})` : '';
-  showToast(
-    shouldAutoMatchSolid
-      ? `Added "${rawName}"${convNote} · Auto-matched solid background (${solidHex})`
-      : `Added "${rawName}"${convNote} — drag corners to resize`
-  );
 }
 
 async function loadImageFilesSequentially(files) {
@@ -2392,7 +2384,6 @@ async function loadImageFilesSequentially(files) {
 async function loadImageFromDroppedUrl(url) {
   if (!url) return;
   try {
-    showToast('Loading dropped web image…');
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
@@ -3028,6 +3019,10 @@ function bindEvents() {
   });
 
   let dragDepth = 0;
+  const setDragHighlight = (active) => {
+    el.dropZone?.classList.toggle('drag-active', active);
+    el.canvasFrame?.classList.toggle('drag-active', active);
+  };
   const isAcceptableDrag = (dt) => {
     const types = Array.from(dt?.types || []);
     return types.includes('Files') || types.includes('text/uri-list') || types.includes('text/html');
@@ -3035,12 +3030,12 @@ function bindEvents() {
   window.addEventListener('dragenter', (e) => {
     if (isAcceptableDrag(e.dataTransfer)) {
       dragDepth++;
-      el.globalDropOverlay.classList.remove('hidden');
+      setDragHighlight(true);
     }
   });
   window.addEventListener('dragleave', () => {
     dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) el.globalDropOverlay.classList.add('hidden');
+    if (dragDepth === 0) setDragHighlight(false);
   });
   window.addEventListener('dragover', (e) => {
     if (isAcceptableDrag(e.dataTransfer)) e.preventDefault();
@@ -3048,7 +3043,7 @@ function bindEvents() {
   window.addEventListener('drop', (e) => {
     e.preventDefault();
     dragDepth = 0;
-    el.globalDropOverlay.classList.add('hidden');
+    setDragHighlight(false);
 
     const dt = e.dataTransfer;
     if (!dt) return;

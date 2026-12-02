@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Icon Studio — macOS 26 &amp; 27 Liquid Glass Icon Maker</title>
   <meta name="description" content="Create modern macOS 26 (Tahoe) and macOS 27 (Golden Gate) Liquid Glass app and folder icons following Apple HIG. Drop images, adjust gradients and specular glass, preview in Dock, and export .icns, .iconset.zip, and PNG." />
-  <link rel="stylesheet" href="styles.css?v=17" />
+  <link rel="stylesheet" href="styles.css?v=18" />
 </head>
 <body>
   <!-- Ambient Tahoe desktop wallpaper backdrop -->
@@ -16,20 +16,6 @@
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
     <div class="orb orb-3"></div>
-  </div>
-
-  <!-- Global Drop Overlay -->
-  <div id="globalDropOverlay" class="drop-overlay hidden" aria-hidden="true">
-    <div class="drop-overlay-card">
-      <div class="drop-overlay-squircle">
-        <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 16V4M12 4L7 9M12 4L17 9" />
-          <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
-        </svg>
-      </div>
-      <h2>Drop Image to Add Layer</h2>
-      <p>PNG, JPG, HEIC, WebP, SVG, TIFF, ICNS · Auto-converts unsupported formats</p>
-    </div>
   </div>
 
   <div class="app-shell">
@@ -346,7 +332,6 @@
             </div>
             <canvas id="overlayCanvas" width="3072" height="3072"></canvas>
           </div>
-          <div id="canvasHint" class="canvas-hint">Drag corners anywhere in stage to resize · Click outside image to hide box</div>
         </div>
 
         <!-- View 2: Authentic macOS 27 Apps Launcher Window Preview -->
@@ -579,6 +564,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden" role="status"></div>
 
-  <script type="module" src="js/app.js?v=17"></script>
+  <script type="module" src="js/app.js?v=18"></script>
 </body>
 </html>
