@@ -1,0 +1,6 @@
+# macOS Finder metadata & custom folder icons
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Icon?
