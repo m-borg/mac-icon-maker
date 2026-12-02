@@ -6,15 +6,16 @@ import {
   traceMacFolderPaper,
   traceMacFolderFront,
   drawHIGGrid,
-} from './squircle.js?v=16';
-import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=16';
+} from './squircle.js?v=17';
+import { GRADIENT_PRESETS, VECTOR_GLYPHS } from './presets.js?v=17';
 import {
   generateICNSBlob,
   generateIconsetZipBlob,
   generatePNGBlob,
   downsampleCanvas,
   triggerDownload,
-} from './exporters.js?v=16';
+} from './exporters.js?v=17';
+import { decodeAnyImageToCanvas } from './image-loader.js?v=17';
 
 // Pasteboard is 3072x3072 (3x the 1024x1024 icon) with the icon centered at (1024, 1024),
 // giving a full 1024px of open interactive space outside the icon on all 4 sides!
@@ -2285,109 +2286,123 @@ function detectCornerInfo(canvas) {
   return { isOpaqueRect, cornerHex, hasSolidBg: false, solidHex: null };
 }
 
-function loadImageFile(file) {
-  if (!file || !file.type.startsWith('image/')) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      const maxDim = 1600;
-      const isSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '');
-      const natW = img.naturalWidth || 512;
-      const natH = img.naturalHeight || 512;
-      const maxNat = Math.max(natW, natH);
-      // Rasterize small vector SVGs at crisp 1024px resolution instead of blurry tiny bitmaps
-      const targetMax = isSvg && maxNat < 1024 ? 1024 : Math.min(maxDim, maxNat);
-      const scale = targetMax / maxNat;
-      c.width = Math.max(1, Math.round(natW * scale));
-      c.height = Math.max(1, Math.round(natH * scale));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+async function loadImageFile(file, fallbackName = 'Dropped Image') {
+  if (!file) return;
+  const rawName = (file.name || fallbackName || 'Dropped Image').replace(/\.[^.]+$/, '') || 'Dropped Image';
 
-      const assetId = uid('img');
-      const thumbC = downsampleCanvas(c, 64);
-      imageAssetStore.set(assetId, { canvas: c, thumbUrl: thumbC.toDataURL('image/png') });
+  let decoded;
+  try {
+    decoded = await decodeAnyImageToCanvas(file, (statusMsg) => showToast(statusMsg));
+  } catch (err) {
+    console.warn('Image load failed:', err);
+    showToast(`Could not open "${file.name || fallbackName}": ${err?.message || 'Unsupported format'}`);
+    return;
+  }
 
-      const hasExistingImage = state.layers.some((l) => l.type === 'image');
-      const { isOpaqueRect, cornerHex, hasSolidBg, solidHex } = detectCornerInfo(c);
-      const cleanName = file.name.replace(/\.[^.]+$/, '') || 'Dropped Image';
+  const { canvas: c, convertedFrom } = decoded;
+  const assetId = uid('img');
+  const thumbC = downsampleCanvas(c, 64);
+  imageAssetStore.set(assetId, { canvas: c, thumbUrl: thumbC.toDataURL('image/png') });
 
-      // Remove untouched default starter symbol when user drops their first image
-      state.layers = state.layers.filter((l) => !l.isStarter);
+  const hasExistingImage = state.layers.some((l) => l.type === 'image');
+  const { isOpaqueRect, cornerHex, hasSolidBg, solidHex } = detectCornerInfo(c);
 
-      const shouldAutoMatchSolid = !hasExistingImage && hasSolidBg && Boolean(solidHex);
-      if (shouldAutoMatchSolid) {
-        const rgb = hexToRgb(solidHex);
-        const darkerHex = rgbToHex(rgb.r * 0.82, rgb.g * 0.82, rgb.b * 0.82);
-        state.appearance = 'default';
-        state.activePresetId = null;
-        if (state.background.type !== 'solid') {
-          state._savedGlassBeforeSolid = {
-            sheen: state.glass.sheen,
-            innerGlow: state.glass.innerGlow,
-          };
-        }
-        state.background.type = 'solid';
-        state.background.stops = [
-          { color: solidHex, pos: 0 },
-          { color: darkerHex, pos: 100 },
-        ];
-        state.glass.sheen = 0;
-        state.glass.innerGlow = 0;
-      }
+  // Remove untouched default starter symbol when user drops their first image
+  state.layers = state.layers.filter((l) => !l.isStarter);
 
-      // Fit uploaded image cleanly inside the squircle/folder so all 4 corners are visible on-canvas
-      const isNearSquare = Math.abs(c.width - c.height) / Math.max(c.width, c.height) < 0.08;
-      const initialScale = shouldAutoMatchSolid
-        ? (state.shapeMode === 'folder' ? 1 : isNearSquare ? 824 / 600 : 1)
-        : (isOpaqueRect ? (isNearSquare ? 824 / 600 : 760 / 600) : 1);
-
-      const newLayer = {
-        id: uid('layer'),
-        type: 'image',
-        name: cleanName,
-        visible: true,
-        assetId,
-        x: 0,
-        y: state.shapeMode === 'folder'
-          ? (shouldAutoMatchSolid
-            ? FOLDER_POCKET_CENTER_Y
-            : (isOpaqueRect && state.folder?.coverTab !== false ? 0 : FOLDER_POCKET_CENTER_Y))
-          : 0,
-        scale: initialScale,
-        scaleX: initialScale,
-        scaleY: initialScale,
-        rotation: 0,
-        flipX: false,
-        flipY: false,
-        opacity: 1,
-        cornerRadius: 0,
-        fitMode: isOpaqueRect && isNearSquare && !shouldAutoMatchSolid ? 'fullBleed' : 'glyph',
-        shadow: { enabled: !isOpaqueRect, blur: 24, opacity: 0.35, offsetY: 12 },
-        glassEffect: false,
-        removeBg: { enabled: false, color: cornerHex, tolerance: 28 },
+  const shouldAutoMatchSolid = !hasExistingImage && hasSolidBg && Boolean(solidHex);
+  if (shouldAutoMatchSolid) {
+    const rgb = hexToRgb(solidHex);
+    const darkerHex = rgbToHex(rgb.r * 0.82, rgb.g * 0.82, rgb.b * 0.82);
+    state.appearance = 'default';
+    state.activePresetId = null;
+    if (state.background.type !== 'solid') {
+      state._savedGlassBeforeSolid = {
+        sheen: state.glass.sheen,
+        innerGlow: state.glass.innerGlow,
       };
+    }
+    state.background.type = 'solid';
+    state.background.stops = [
+      { color: solidHex, pos: 0 },
+      { color: darkerHex, pos: 100 },
+    ];
+    state.glass.sheen = 0;
+    state.glass.innerGlow = 0;
+  }
 
-      // If dropping a full-color opaque image onto a folder, default badgeStyle to 'normal' (Full Color)
-      if (state.shapeMode === 'folder' && isOpaqueRect) {
-        state.folder.badgeStyle = 'normal';
-      }
+  // Fit uploaded image cleanly inside the squircle/folder so all 4 corners are visible on-canvas
+  const isNearSquare = Math.abs(c.width - c.height) / Math.max(c.width, c.height) < 0.08;
+  const initialScale = shouldAutoMatchSolid
+    ? (state.shapeMode === 'folder' ? 1 : isNearSquare ? 824 / 600 : 1)
+    : (isOpaqueRect ? (isNearSquare ? 824 / 600 : 760 / 600) : 1);
 
-      state.layers.push(newLayer);
-      state.selectedLayerId = newLayer.id;
-      isTransformActive = true;
-      pushHistory();
-      syncAllUI();
-      renderAll();
-      showToast(
-        shouldAutoMatchSolid
-          ? `Added "${cleanName}" · Auto-matched solid background (${solidHex})`
-          : `Added "${cleanName}" — drag corners to resize`
-      );
-    };
-    img.src = reader.result;
+  const newLayer = {
+    id: uid('layer'),
+    type: 'image',
+    name: rawName,
+    visible: true,
+    assetId,
+    x: 0,
+    y: state.shapeMode === 'folder'
+      ? (shouldAutoMatchSolid
+        ? FOLDER_POCKET_CENTER_Y
+        : (isOpaqueRect && state.folder?.coverTab !== false ? 0 : FOLDER_POCKET_CENTER_Y))
+      : 0,
+    scale: initialScale,
+    scaleX: initialScale,
+    scaleY: initialScale,
+    rotation: 0,
+    flipX: false,
+    flipY: false,
+    opacity: 1,
+    cornerRadius: 0,
+    fitMode: isOpaqueRect && isNearSquare && !shouldAutoMatchSolid ? 'fullBleed' : 'glyph',
+    shadow: { enabled: !isOpaqueRect, blur: 24, opacity: 0.35, offsetY: 12 },
+    glassEffect: false,
+    removeBg: { enabled: false, color: cornerHex, tolerance: 28 },
   };
-  reader.readAsDataURL(file);
+
+  // If dropping a full-color opaque image onto a folder, default badgeStyle to 'normal' (Full Color)
+  if (state.shapeMode === 'folder' && isOpaqueRect) {
+    state.folder.badgeStyle = 'normal';
+  }
+
+  state.layers.push(newLayer);
+  state.selectedLayerId = newLayer.id;
+  isTransformActive = true;
+  pushHistory();
+  syncAllUI();
+  renderAll();
+
+  const convNote = convertedFrom ? ` (converted from ${convertedFrom})` : '';
+  showToast(
+    shouldAutoMatchSolid
+      ? `Added "${rawName}"${convNote} · Auto-matched solid background (${solidHex})`
+      : `Added "${rawName}"${convNote} — drag corners to resize`
+  );
+}
+
+async function loadImageFilesSequentially(files) {
+  for (const f of files) {
+    if (f) await loadImageFile(f);
+  }
+}
+
+async function loadImageFromDroppedUrl(url) {
+  if (!url) return;
+  try {
+    showToast('Loading dropped web image…');
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const urlPath = url.startsWith('data:') ? 'Pasted Image' : (url.split('?')[0].split('/').pop() || 'Web Image');
+    const cleanFileName = decodeURIComponent(urlPath).slice(0, 60) || 'Web Image';
+    await loadImageFile(blob, cleanFileName);
+  } catch (err) {
+    console.warn('Dropped URL fetch blocked:', err);
+    showToast('Site blocked direct drag — right-click image → Copy Image, then press ⌘V');
+  }
 }
 
 function autoTrimSelectedImage() {
@@ -3007,13 +3022,18 @@ function bindEvents() {
     }
   });
   el.fileInput.addEventListener('change', (e) => {
-    for (const f of e.target.files) loadImageFile(f);
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
+    loadImageFilesSequentially(files);
   });
 
   let dragDepth = 0;
+  const isAcceptableDrag = (dt) => {
+    const types = Array.from(dt?.types || []);
+    return types.includes('Files') || types.includes('text/uri-list') || types.includes('text/html');
+  };
   window.addEventListener('dragenter', (e) => {
-    if (e.dataTransfer?.types?.includes('Files')) {
+    if (isAcceptableDrag(e.dataTransfer)) {
       dragDepth++;
       el.globalDropOverlay.classList.remove('hidden');
     }
@@ -3022,19 +3042,61 @@ function bindEvents() {
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) el.globalDropOverlay.classList.add('hidden');
   });
-  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('dragover', (e) => {
+    if (isAcceptableDrag(e.dataTransfer)) e.preventDefault();
+  });
   window.addEventListener('drop', (e) => {
     e.preventDefault();
     dragDepth = 0;
     el.globalDropOverlay.classList.add('hidden');
-    for (const f of e.dataTransfer?.files || []) loadImageFile(f);
+
+    const dt = e.dataTransfer;
+    if (!dt) return;
+
+    // 1. Collect dropped files (from dt.files or dt.items)
+    let files = Array.from(dt.files || []);
+    if (!files.length && dt.items) {
+      files = Array.from(dt.items)
+        .filter((item) => item.kind === 'file')
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+    }
+    if (files.length) {
+      loadImageFilesSequentially(files);
+      return;
+    }
+
+    // 2. Fallback: image dragged directly from another browser tab (data: URI or <img> URL)
+    const html = dt.getData('text/html') || '';
+    const imgMatch = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+    const uriList = (dt.getData('text/uri-list') || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('#'));
+    const droppedUrl = imgMatch?.[1]?.replace(/&amp;/g, '&') || uriList;
+    if (droppedUrl && (droppedUrl.startsWith('data:image/') || /^https?:\/\//i.test(droppedUrl))) {
+      loadImageFromDroppedUrl(droppedUrl);
+    }
   });
 
   window.addEventListener('paste', (e) => {
-    for (const item of e.clipboardData?.items || []) {
-      if (item.type.startsWith('image/')) {
-        loadImageFile(item.getAsFile());
-      }
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const files = [];
+    const seen = new Set();
+    const pushUnique = (f) => {
+      if (!f) return;
+      const sig = `${f.name}|${f.size}|${f.type}`;
+      if (seen.has(sig)) return;
+      seen.add(sig);
+      files.push(f);
+    };
+    for (const f of Array.from(cd.files || [])) pushUnique(f);
+    for (const item of Array.from(cd.items || [])) {
+      if (item.kind === 'file') pushUnique(item.getAsFile());
+    }
+    if (files.length) {
+      loadImageFilesSequentially(files);
     }
   });
 
